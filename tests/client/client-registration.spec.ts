@@ -48,16 +48,11 @@ describe('OpenAI Codex browser contribution', () => {
     expect(client.indexOf("id: 'openai-codex-fast-mode'")).toBeLessThan(client.indexOf("id: 'openai-codex-quota'"))
   })
 
-  it('registers the version reminder in DSH’s frame-wide shell overlay', async () => {
-    const [client, manifest] = await Promise.all([
-      readFile(new URL('../../src/client/index.tsx', import.meta.url), 'utf8'),
-      readFile(new URL('../../package.json', import.meta.url), 'utf8'),
-    ])
-    expect(client).toContain("ctx.slots.inject('shell.overlay'")
-    expect(client).toContain("id: 'dsh-codex-connect-update'")
-    expect(client).toContain("'@deepseek-ai/dsh-client-ui-layout/client'")
-    const parsed = JSON.parse(manifest) as { dsh: { client: { inject: string[] } } }
-    expect(parsed.dsh.client.inject).toContain('@deepseek-ai/dsh-client-ui-layout')
+  it('keeps update reminders inside Settings without mounting a shell overlay banner', async () => {
+    const client = await readFile(new URL('../../src/client/index.tsx', import.meta.url), 'utf8')
+    expect(client).not.toContain('shell.overlay')
+    expect(client).not.toContain('OpenAICodexUpdateOverlay')
+    expect(client).toContain('({ t, configScope, updater, account })')
   })
 
   it('renders the dedicated Codex Connect settings tab and uses OpenAI Codex for the Composer provider', async () => {

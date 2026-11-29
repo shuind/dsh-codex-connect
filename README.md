@@ -6,7 +6,7 @@
 
 > **互斥说明**：本包与原版 `dsh-codex-connect` 注册同一个 `openai-codex` 模型提供方（`id: llm-openai-codex`），**不能同时安装**。
 
-当前版本 `0.2.2` 适配 **DeepSeek Harness `0.2.2-rc.1`–`0.2.2-rc.5`**（`engines.dsh: >=0.2.2-rc.1 <=0.2.2-rc.5`，已在 `0.2.2-rc.5` 上完整验证）。
+当前版本 `0.2.3` 适配 **DeepSeek Harness `0.2.2-rc.1`–`0.2.2-rc.5`**（`engines.dsh: >=0.2.2-rc.1 <=0.2.2-rc.5`，已在 `0.2.2-rc.5` 上完整验证）。
 
 ## 安装
 
@@ -49,7 +49,7 @@ dsh plugin --profile web add @shuind/dsh-codex-connect
   - **GPT Image 图片生成与编辑（`enableImageGeneration`）**：注册生图与修图工具，任何支持工具调用的模型（包括 DeepSeek）都可直接调用，无需切换聊天模型；实测 Codex 订阅端统一路由至 `GPT-Image-2.6 Sunburst`（默认发送与官方 Codex 一致的 `gpt-image-2`，并保留可选的自定义 `imageModelHint` 输入框）。
   - **Codex 原生上下文压缩（`enableNativeCompaction`）**：使用 OpenAI 服务端原生压缩替代默认文本摘要（仅对 Codex 订阅会话生效，失败自动回退）。装有 `dsh-codex-harness` 时随其「运行偏好 → 优先使用远程压缩」自动同步，无需单独管理。
 - **静默更新提醒与 CLI 工具**：
-  - 优先查询 npm（`@shuind/dsh-codex-connect`），查不到时回退 GitHub Releases；同时校验目标版本 `engines.dsh` 是否适配当前 DSH，不适配时明确提示且同一版本仅提醒一次。
+  - 优先查询 npm（`@shuind/dsh-codex-connect`），查不到时回退 GitHub Releases；同时校验目标版本 `engines.dsh` 是否适配当前 DSH，仅在设置页内联提示，不在主窗口弹出浮层。
   - 提供独立 CLI：`dsh-codex-connect <doctor|login|logout|status|trust-origin|trusted-origins|untrust-origin>`。
 
 ## 与 dsh-codex-harness 配合

@@ -38,7 +38,6 @@ import { CodexImageToolView } from './images/CodexImageToolView.tsx'
 import type { CodexImageToolViewInjected } from './images/CodexImageToolView.tsx'
 import { CodexImageTurnTail } from './images/CodexImageTurnTail.tsx'
 import type { CodexImageTurnTailProps } from './images/CodexImageTurnTail.tsx'
-import { OpenAICodexUpdateOverlay } from './notices/OpenAICodexUpdateNotice.tsx'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
@@ -101,14 +100,6 @@ export function apply(ctx: ClientContext): void {
     order: 100,
     inject: () => ({ t, account, configScope }),
   }, OpenAICodexModelsCard))
-
-  ctx.slots.inject('shell.overlay', () => ctx.slots.register({
-    name: 'shell.overlay',
-    id: 'dsh-codex-connect-update',
-    order: 40,
-    locale: namespace,
-    inject: (): { updater: OpenAICodexUpdateStore } => ({ updater }),
-  }, OpenAICodexUpdateOverlay))
 
   ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
     name: 'tool.call.toolview',
