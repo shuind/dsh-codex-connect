@@ -105,8 +105,14 @@ export class OpenAICodexWebAuth {
   /** Read current public state, consulting durable storage while idle. */
   async status(snapshot?: CapturedOpenAICodexAccount): Promise<OpenAICodexWebAuthStatus> {
     if (this.operation !== undefined && this.state.status === 'signing-in') return this.state
-    if (this.state.status === 'error') return this.state
-    return this.readStoredStatus(snapshot)
+    const stored = await this.readStoredStatus(snapshot)
+    if (this.operation !== undefined && this.state.status === 'signing-in') return this.state
+    if (this.state.status === 'error') {
+      if (stored.status === 'signed-out') return this.state
+      this.state = stored
+      return stored
+    }
+    return stored
   }
 
   /** Start or join the current browser-login operation. */

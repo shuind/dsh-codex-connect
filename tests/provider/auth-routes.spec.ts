@@ -722,4 +722,25 @@ describe('OpenAI Codex Web OAuth boundary', () => {
     expect(JSON.stringify(result)).not.toContain('opaque-fixture-secret')
     expect(result).toMatchObject({ quotaError: 'OpenAI Codex operation failed. Please try again.' })
   })
+
+  it('clears a cached web login error once credentials appear in storage while keeping the error if still signed out', async () => {
+    mocked.login.mockRejectedValueOnce(new Error('OAuth callback timed out'))
+    mocked.status.mockResolvedValue({ authenticated: false })
+    const auth = new OpenAICodexWebAuth(store)
+    try {
+      await expect(auth.signIn()).rejects.toThrow('OAuth callback timed out')
+      // While still signed out in durable storage, status() preserves the web login failure.
+      await expect(auth.status()).resolves.toMatchObject({ status: 'error' })
+
+      // After an external CLI login writes valid credentials, status() refreshes to signed-in and clears the stale error.
+      mocked.status.mockResolvedValue({ authenticated: true })
+      await expect(auth.status()).resolves.toEqual({ status: 'signed-in', usage: { rateLimits: [] } })
+
+      // Subsequent sign-out does not resurrect the old error.
+      mocked.status.mockResolvedValue({ authenticated: false })
+      await expect(auth.status()).resolves.toEqual({ status: 'signed-out' })
+    } finally {
+      await auth.dispose()
+    }
+  })
 })
