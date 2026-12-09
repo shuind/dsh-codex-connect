@@ -124,7 +124,7 @@ function prepareScopedRequest(options: GenerateOptions, enabled: boolean): { opt
   }
 }
 
-/** Keep request-local compaction intent and trusted checkpoint expansion through PiAiAdapter's lazy stream boundary. */
+/** Keep request-local compaction intent and trusted checkpoint expansion across the lazy stream boundary. */
 export async function* streamWithNativeCompactionScope(
   stream: (options: GenerateOptions) => AsyncIterable<StreamChunk>,
   options: GenerateOptions,

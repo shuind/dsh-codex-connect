@@ -1,39 +1,12 @@
-import { describe, expect, it, vi } from 'vitest'
-import type { AssistantMessageEventStream, Model, Provider, SimpleStreamOptions, TranscriptContext } from '@earendil-works/pi-ai'
-import { withOpenAICodexFastMode } from '../../src/features/provider/adapter.ts'
+import { describe, expect, it } from 'vitest'
+import { codexBaselineModels } from '../../src/features/provider/adapter.ts'
+import { buildCodexWirePayload } from '../../src/features/provider/wire/request.ts'
 import {
   FastModeRegistry,
   OPENAI_CODEX_FAST_MODE_MAX_SESSION_ID_LENGTH,
 } from '../../src/features/provider/speed/fast-mode.ts'
-
-function providerFixture(id = 'openai-codex'): {
-  provider: Provider
-  payloads: unknown[]
-  streamSimple: ReturnType<typeof vi.fn>
-} {
-  const payloads: unknown[] = []
-  const streamSimple = vi.fn((_model: Model<'openai-codex-responses'>, _context: TranscriptContext, options?: SimpleStreamOptions) => {
-    void Promise.resolve(options?.onPayload?.({ model: 'gpt-5', input: [] }, model(id)))
-      .then(payload => { payloads.push(payload) })
-    return {} as AssistantMessageEventStream
-  })
-  return {
-    payloads,
-    streamSimple,
-    provider: {
-      id,
-      name: id,
-      auth: { apiKey: { name: 'test', resolve: async () => undefined } },
-      getModels: () => [],
-      stream: streamSimple,
-      streamSimple,
-    } as unknown as Provider,
-  }
-}
-
-function model(provider: string): Model<'openai-codex-responses'> {
-  return { provider, id: 'gpt-5', name: 'GPT-5', api: 'openai-codex-responses', contextWindow: 1, input: ['text'] } as unknown as Model<'openai-codex-responses'>
-}
+import { projectOpenAICodexSpeedPayload } from '../../src/shared/models.ts'
+import { OPENAI_CODEX_PROVIDER } from '../../src/platform/auth/store.ts'
 
 describe('OpenAI Codex Fast Mode registry', () => {
   it('defaults off, isolates sessions, deletes on disable, and evicts oldest safely', () => {
@@ -63,46 +36,30 @@ describe('OpenAI Codex Fast Mode registry', () => {
   })
 })
 
-describe('OpenAI Codex Fast Mode adapter boundary', () => {
-  it('adds priority to the wire payload only for enabled OpenAI Codex sessions and preserves off options', async () => {
-    const fixture = providerFixture()
-    const registry = new FastModeRegistry()
-    const wrapped = withOpenAICodexFastMode(fixture.provider, registry)
-    const options: SimpleStreamOptions = { sessionId: 'session-a', temperature: 0.2, reasoning: 'max' }
-    wrapped.streamSimple(model('openai-codex'), {} as TranscriptContext, options)
-    expect(fixture.streamSimple).toHaveBeenCalledWith(expect.anything(), expect.anything(), options)
-    registry.set('session-a', true)
-    wrapped.streamSimple(model('openai-codex'), {} as TranscriptContext, options)
-    const enabledOptions = fixture.streamSimple.mock.lastCall?.[2] as SimpleStreamOptions | undefined
-    expect(enabledOptions).toEqual(expect.objectContaining({ sessionId: 'session-a', temperature: 0.2, reasoning: 'max' }))
-    expect(enabledOptions?.onPayload).toBeTypeOf('function')
-    expect(await enabledOptions?.onPayload?.({ model: 'gpt-5', input: [], reasoning: { effort: 'max' } }, model('openai-codex')))
-      .toEqual({ model: 'gpt-5', input: [], reasoning: { effort: 'max' }, service_tier: 'priority' })
-    wrapped.streamSimple(model('openai-codex'), {} as TranscriptContext, { temperature: 0.2 })
-    expect(fixture.streamSimple).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), { temperature: 0.2 })
-    await Promise.resolve()
-    expect(fixture.payloads).toContainEqual({ model: 'gpt-5', input: [], service_tier: 'priority' })
+describe('OpenAI Codex Fast Mode wire projection', () => {
+  it('adds service_tier priority only for fast OpenAI Codex payloads and strips it in standard mode', async () => {
+    const model = codexBaselineModels().find(entry => entry.id === 'gpt-6.2-sol')!
+    const request = {
+      provider: OPENAI_CODEX_PROVIDER,
+      model: model.id,
+      messages: [{ role: 'user' as const, content: [{ type: 'text' as const, text: 'hi' }] }],
+    }
+    const standard = await buildCodexWirePayload({ model, request, speedMode: 'standard' })
+    expect(standard.service_tier).toBeUndefined()
+
+    const fast = await buildCodexWirePayload({ model, request, speedMode: 'fast', reasoningEffort: 'max' })
+    expect(fast).toMatchObject({
+      model: 'gpt-6.2-sol',
+      reasoning: { effort: 'max' },
+      service_tier: 'priority',
+    })
+
+    expect(projectOpenAICodexSpeedPayload(fast, OPENAI_CODEX_PROVIDER, model.id, 'standard'))
+      .not.toHaveProperty('service_tier')
   })
 
-  it('preserves an existing payload replacement before adding priority', async () => {
-    const fixture = providerFixture()
-    const registry = new FastModeRegistry()
-    registry.set('session-a', true)
-    const wrapped = withOpenAICodexFastMode(fixture.provider, registry)
-    const onPayload = vi.fn(async () => ({ existing: true }))
-    wrapped.streamSimple(model('openai-codex'), {} as TranscriptContext, { sessionId: 'session-a', onPayload })
-    const options = fixture.streamSimple.mock.lastCall?.[2] as SimpleStreamOptions | undefined
-    expect(await options?.onPayload?.({ original: true }, model('openai-codex')))
-      .toEqual({ existing: true, service_tier: 'priority' })
-    expect(onPayload).toHaveBeenCalledWith({ original: true }, expect.objectContaining({ provider: 'openai-codex' }))
-  })
-
-  it('does not inject for a different provider even when the registry is enabled', () => {
-    const fixture = providerFixture('other-provider')
-    const registry = new FastModeRegistry()
-    registry.set('session-a', true)
-    const wrapped = withOpenAICodexFastMode(fixture.provider, registry)
-    wrapped.streamSimple(model('other-provider'), {} as TranscriptContext, { sessionId: 'session-a' })
-    expect(fixture.streamSimple).toHaveBeenCalledWith(expect.anything(), expect.anything(), { sessionId: 'session-a' })
+  it('does not inject priority for a different provider', () => {
+    const payload = { model: 'gpt-5', input: [] }
+    expect(projectOpenAICodexSpeedPayload(payload, 'other-provider', 'gpt-5', 'fast')).toBe(payload)
   })
 })

@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto'
 import { mkdir, open, rm } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
-import type { Credential, CredentialInfo, CredentialStore, OAuthCredential } from '@earendil-works/pi-ai'
+import type { Credential, CredentialInfo, CredentialStore, OAuthCredential } from './types.ts'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import {
@@ -15,7 +15,7 @@ import {
   type OpenAICodexAccountProfileSource,
 } from './account-profile.ts'
 
-/** Provider route and pi-ai provider id owned by this bundle. */
+/** Provider route owned by this bundle. */
 export const OPENAI_CODEX_PROVIDER = 'openai-codex'
 
 /** Basename of the OAuth document inside the Harness home. */
@@ -231,7 +231,7 @@ export function openAICodexAuthPath(dshHome?: string): string {
   return resolve(join(resolveDshHome(dshHome), OPENAI_CODEX_AUTH_FILENAME))
 }
 
-/** File-backed pi-ai store scoped to the single OpenAI Codex provider. */
+/** File-backed credential store scoped to the single OpenAI Codex provider. */
 export class OpenAICodexCredentialStore implements CredentialStore {
   /** Absolute credential document path. */
   readonly filename: string

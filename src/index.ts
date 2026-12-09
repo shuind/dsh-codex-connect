@@ -165,6 +165,7 @@ export const OPENAI_CODEX_SETTINGS_NS = OPENAI_CODEX_SETTINGS_NAMESPACE
 
 function readSettingsInput(config: Config | VolatileConfig): OpenAICodexSettingsInput {
   return Object.fromEntries(Object.entries({
+    transport: configValue(config.transport),
     newSessionSpeedMode: configValue(config.newSessionSpeedMode),
     newSubagentSpeedMode: configValue(config.newSubagentSpeedMode),
     reasoningEffort: configValue(config.reasoningEffort),
@@ -228,7 +229,9 @@ export function apply(ctx: Context, config: Config | VolatileConfig): void {
     imageEditingEnabled: () => resolveOpenAICodexSettings(current()).enableImageGeneration,
     retryPolicyConfig: config.retryPolicy,
     resolveReasoningEffort: () => resolveOpenAICodexSettings(current()).reasoningEffort,
+    resolveTransport: () => resolveOpenAICodexSettings(current()).transport,
   })
+  ctx.effect(() => () => adapter.dispose(), 'dsh-codex-connect: websocket pool lifecycle')
   ctx.llm.registerAdapter([OPENAI_CODEX_PROVIDER], adapter)
   registerImageHandleBridge(ctx, {
     enabled: () => configValue(config.enableImageGeneration) === true,

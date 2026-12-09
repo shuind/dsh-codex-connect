@@ -63,7 +63,7 @@ Desktop owns a separate `desktop` profile and its bundled runtime; a Web install
   Reopen Desktop after installing and verify the bundle is active on the **Plugins** page.
 
 - **Offline `.tgz`**: Download the `.tgz` from [GitHub Releases](https://github.com/shuind/dsh-codex-connect/releases) and enter its absolute path in **Plugins → Add plugin** (or pass `file:/absolute/path/to/shuind-dsh-codex-connect-<version>.tgz` to the bundled CLI), then restart Desktop.
-- **pnpm 11 `ERR_PNPM_IGNORED_BUILDS` workaround**: If an optional transitive dependency build script blocks activation in the Desktop profile, explicitly decline it in that profile's `pnpm-workspace.yaml` (preserving all other keys) and retry installation:
+- **pnpm 11 `ERR_PNPM_IGNORED_BUILDS` workaround** *(only for legacy `<= 0.2.3`; `0.2.4+` removed the `pi-ai` / `@google/genai` / `protobufjs` transitive tree)*: If an optional transitive dependency build script blocks activation in the Desktop profile, explicitly decline it in that profile's `pnpm-workspace.yaml` (preserving all other keys) and retry installation:
 
   ```yaml
   allowBuilds:
@@ -91,6 +91,7 @@ If editing profile configuration directly, preserve all unrelated keys:
 ```yaml
 - id: llm-openai-codex
   config:
+    transport: auto # auto (WebSocket + SSE fallback) | websocket | sse
     enableSearch: false
     enableImageGeneration: false
     enableNativeCompaction: false

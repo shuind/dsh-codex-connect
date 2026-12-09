@@ -10,8 +10,23 @@ export const OPENAI_CODEX_SPEED_MODE_PATH = '/plugins/dsh-openai-codex/speed-mod
 /** Optional profile reasoning policy; model support remains owned by the Host adapter. */
 export const OPENAI_CODEX_REASONING_EFFORTS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 
-/** Reasoning levels accepted by the public PiAiAdapter profile. */
+/** Reasoning levels accepted by the native Codex adapter. */
 export type OpenAICodexReasoningEffort = typeof OPENAI_CODEX_REASONING_EFFORTS[number]
+
+/** Wire transports supported by the native Codex Responses adapter. */
+export const OPENAI_CODEX_TRANSPORTS = ['auto', 'websocket', 'sse'] as const
+
+/** Transport preference: `auto` uses persistent WebSocket with automatic HTTP SSE fallback. */
+export type OpenAICodexTransportMode = typeof OPENAI_CODEX_TRANSPORTS[number]
+
+/** Parse an optional transport preference; null or undefined retains the default (`auto`). */
+export function parseOpenAICodexTransportMode(value: unknown): OpenAICodexTransportMode | null | undefined {
+  if (value === undefined || value === null) return value
+  if (typeof value !== 'string' || !OPENAI_CODEX_TRANSPORTS.some(mode => mode === value)) {
+    throw new TypeError('OpenAI Codex transport must be auto, websocket, sse, null or omitted')
+  }
+  return value as OpenAICodexTransportMode
+}
 
 /** Preserve null masks until settings layers have merged; omission retains provider behavior. */
 export function parseOpenAICodexReasoningEffort(value: unknown): OpenAICodexReasoningEffort | null | undefined {

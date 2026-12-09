@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { OAuthCredential } from '@earendil-works/pi-ai'
+import type { OAuthCredential } from '../../src/platform/auth/types.ts'
 import { Context } from '@deepseek-ai/cordis'
 import {
   OPENAI_CODEX_IMAGE_GENERATION_URL,

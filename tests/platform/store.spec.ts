@@ -2,7 +2,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { CredentialStore, OAuthCredential } from '@earendil-works/pi-ai'
+import type { CredentialStore, OAuthCredential } from '../../src/platform/auth/types.ts'
 import {
   OpenAICodexCredentialStore,
   OPENAI_CODEX_ACCOUNT_LIMIT,

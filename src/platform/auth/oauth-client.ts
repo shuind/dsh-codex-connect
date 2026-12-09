@@ -3,12 +3,13 @@
  * @module dsh-codex-connect/auth
  */
 
-import { createModels, ModelsError } from '@earendil-works/pi-ai'
-import type { AuthInteraction, CredentialStore } from '@earendil-works/pi-ai'
-import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex'
 import { openaiCodexOAuth, OpenAICodexRefreshRejectedError } from '../../../vendor/pi-ai-oauth/auth/oauth/openai-codex.js'
 import { OpenAICodexCredentialStore, openAICodexCredentialKey, OPENAI_CODEX_PROVIDER } from './store.ts'
+import type { AuthInteraction, CredentialStore, OAuthCredential } from './types.ts'
 import { OpenAICodexRequestAuthError } from '../../shared/auth.ts'
+
+/** Refresh stored OAuth tokens slightly ahead of expiry so in-flight calls stay valid. */
+const REFRESH_LEEWAY_MS = 60_000
 
 /** Non-secret login state shown by the launcher. */
 export interface OpenAICodexAuthStatus {
@@ -16,6 +17,20 @@ export interface OpenAICodexAuthStatus {
   authenticated: boolean
   /** Access-token expiry time; refresh is automatic on the next request. */
   expiresAt?: Date
+}
+
+function isUsableOAuth(credential: unknown): credential is OAuthCredential & { accountId: string } {
+  if (typeof credential !== 'object' || credential === null) return false
+  const rec = credential as Record<string, unknown>
+  return rec['type'] === 'oauth'
+    && typeof rec['access'] === 'string' && rec['access'].length > 0
+    && typeof rec['refresh'] === 'string' && rec['refresh'].length > 0
+    && typeof rec['expires'] === 'number' && Number.isFinite(rec['expires'])
+    && typeof rec['accountId'] === 'string' && rec['accountId'].length > 0
+}
+
+function needsRefresh(credential: OAuthCredential, now = Date.now()): boolean {
+  return credential.expires <= now + REFRESH_LEEWAY_MS
 }
 
 /**
@@ -27,18 +42,23 @@ export async function loginOpenAICodex(
   interaction: AuthInteraction,
   store: OpenAICodexCredentialStore = new OpenAICodexCredentialStore(),
 ): Promise<void> {
-  const models = createModels({ credentials: store })
-  const provider = openaiCodexProvider()
-  let login: ReturnType<typeof openaiCodexOAuth.login> | undefined
-  models.setProvider({ ...provider, auth: { ...provider.auth, oauth: {
-    ...openaiCodexOAuth,
-    login: callbacks => { login = openaiCodexOAuth.login(callbacks); return login },
-  } } })
+  const controller = new AbortController()
+  const signal = interaction.signal === undefined
+    ? controller.signal
+    : AbortSignal.any([interaction.signal, controller.signal])
+  const loginPromise = openaiCodexOAuth.login({
+    prompt: interaction.prompt,
+    notify: interaction.notify,
+    signal,
+  })
   try {
-    await models.login(OPENAI_CODEX_PROVIDER, 'oauth', interaction)
+    const credential = await loginPromise
+    signal.throwIfAborted()
+    await store.modify(OPENAI_CODEX_PROVIDER, async () => credential, { signal })
   } finally {
-    // Models may settle cancellation before the provider has closed its callback server.
-    await login?.catch(() => undefined)
+    controller.abort()
+    // Wait for the local callback server teardown to settle before returning.
+    await loginPromise.catch(() => undefined)
   }
 }
 
@@ -77,26 +97,40 @@ export async function readOpenAICodexRequestAuth(
   try {
     signal?.throwIfAborted()
     const credentials = await store.captureActiveAccount()
-    const models = createModels({ credentials })
-    const provider = openaiCodexProvider()
-    models.setProvider({ ...provider, auth: { ...provider.auth, oauth: openaiCodexOAuth } })
-    const auth = await models.getAuth(OPENAI_CODEX_PROVIDER, signal === undefined ? undefined : { signal })
-    const access = auth?.auth.apiKey
-    const credential = await credentials.read(OPENAI_CODEX_PROVIDER)
+    let credential = await credentials.read(OPENAI_CODEX_PROVIDER)
     signal?.throwIfAborted()
-    if (credential?.type !== 'oauth' || credential.access !== access || !access
-      || typeof credential.accountId !== 'string' || credential.accountId.length === 0) {
+    if (!isUsableOAuth(credential)) {
+      throw new OpenAICodexRequestAuthError('MISSING_CREDENTIAL')
+    }
+    if (needsRefresh(credential)) {
+      const refreshController = new AbortController()
+      const refreshSignal = signal === undefined
+        ? refreshController.signal
+        : AbortSignal.any([signal, refreshController.signal])
+      try {
+        credential = await credentials.modify(OPENAI_CODEX_PROVIDER, async current => {
+          if (!isUsableOAuth(current)) return undefined
+          if (!needsRefresh(current)) return current
+          const refreshed = await openaiCodexOAuth.refresh(current, refreshSignal)
+          return refreshed
+        }, { signal: refreshSignal })
+      } finally {
+        refreshController.abort()
+      }
+    }
+    signal?.throwIfAborted()
+    if (!isUsableOAuth(credential)) {
       throw new OpenAICodexRequestAuthError('MISSING_CREDENTIAL')
     }
     return {
-      access,
+      access: credential.access,
       accountId: credential.accountId,
-      accountKey: openAICodexCredentialKey({ accountId: credential.accountId, access }),
+      accountKey: openAICodexCredentialKey({ accountId: credential.accountId, access: credential.access }),
     }
   } catch (error: unknown) {
     if (signal?.aborted) throw new OpenAICodexRequestAuthError('ABORTED')
     if (error instanceof OpenAICodexRequestAuthError) throw error
-    if (error instanceof ModelsError && error.code === 'oauth' && error.cause instanceof OpenAICodexRefreshRejectedError) {
+    if (error instanceof OpenAICodexRefreshRejectedError) {
       throw new OpenAICodexRequestAuthError('REAUTH_REQUIRED')
     }
     throw new OpenAICodexRequestAuthError('AUTH_FAILED')

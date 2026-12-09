@@ -1,7 +1,13 @@
 /** Node-free settings contract shared by Host and browser. */
 
-import { OPENAI_CODEX_REASONING_EFFORTS, parseOpenAICodexReasoningEffort, parseOpenAICodexSpeedDefault } from './models.ts'
-import type { OpenAICodexReasoningEffort, OpenAICodexSpeedMode } from './models.ts'
+import {
+  OPENAI_CODEX_REASONING_EFFORTS,
+  OPENAI_CODEX_TRANSPORTS,
+  parseOpenAICodexReasoningEffort,
+  parseOpenAICodexSpeedDefault,
+  parseOpenAICodexTransportMode,
+} from './models.ts'
+import type { OpenAICodexReasoningEffort, OpenAICodexSpeedMode, OpenAICodexTransportMode } from './models.ts'
 
 /** Stable Harness settings namespace owned by this plugin. */
 export const OPENAI_CODEX_SETTINGS_NAMESPACE = 'llm-openai-codex'
@@ -66,10 +72,15 @@ export const DEFAULT_OPENAI_CODEX_SEARCH_CONTEXT_SIZE: OpenAICodexSearchContextS
 /** Default output budget for the standalone search response. */
 export const DEFAULT_OPENAI_CODEX_SEARCH_MAX_OUTPUT_TOKENS = 10_000
 
+/** Default wire transport: persistent WebSocket pool with automatic HTTP SSE fallback. */
+export const DEFAULT_OPENAI_CODEX_TRANSPORT: OpenAICodexTransportMode = 'auto'
+
 /** Fully resolved user-editable section presented by Plugin configuration. */
 export interface OpenAICodexSettingsConfig {
   /** Model ids advertised in selectors; undefined advertises the full catalog. */
   models: string[] | undefined
+  /** Wire transport for Responses calls (`auto` = WebSocket pool + SSE fallback). */
+  transport: OpenAICodexTransportMode
   /** Optional fallback when a request does not specify reasoning effort. */
   reasoningEffort: OpenAICodexReasoningEffort | undefined
   /** Per-model context-window overrides keyed by catalog model id. */
@@ -96,6 +107,7 @@ export interface OpenAICodexSettingsConfig {
 
 export const DEFAULT_OPENAI_CODEX_SETTINGS: Readonly<OpenAICodexSettingsConfig> = Object.freeze({
   models: undefined,
+  transport: DEFAULT_OPENAI_CODEX_TRANSPORT,
   reasoningEffort: undefined,
   contextWindowOverrides: undefined,
   enableSearch: false,
@@ -113,7 +125,8 @@ export const DEFAULT_OPENAI_CODEX_SETTINGS: Readonly<OpenAICodexSettingsConfig> 
 })
 
 /** Input settings allow null to disable overrides inherited from a lower settings layer. */
-export interface OpenAICodexSettingsInput extends Partial<Omit<OpenAICodexSettingsConfig, 'contextWindowOverrides' | 'reasoningEffort' | 'newSessionSpeedMode' | 'newSubagentSpeedMode'>> {
+export interface OpenAICodexSettingsInput extends Partial<Omit<OpenAICodexSettingsConfig, 'contextWindowOverrides' | 'reasoningEffort' | 'newSessionSpeedMode' | 'newSubagentSpeedMode' | 'transport'>> {
+  transport?: OpenAICodexTransportMode | null | undefined
   reasoningEffort?: OpenAICodexReasoningEffort | null | undefined
   newSessionSpeedMode?: OpenAICodexSpeedMode | null | undefined
   newSubagentSpeedMode?: OpenAICodexSpeedMode | null | undefined
@@ -134,6 +147,7 @@ export function resolveOpenAICodexSettings(
   parseOpenAICodexImageModelHint(resolved.imageModelHint)
   return {
     ...resolved,
+    transport: parseOpenAICodexTransportMode(resolved.transport) ?? DEFAULT_OPENAI_CODEX_TRANSPORT,
     reasoningEffort: parseOpenAICodexReasoningEffort(resolved.reasoningEffort) ?? undefined,
     newSessionSpeedMode: parseOpenAICodexSpeedDefault(resolved.newSessionSpeedMode) ?? undefined,
     newSubagentSpeedMode: parseOpenAICodexSpeedDefault(resolved.newSubagentSpeedMode) ?? undefined,
@@ -153,6 +167,8 @@ export function decodeOpenAICodexSettings(value: unknown): OpenAICodexSettingsCo
   for (const speed of [newSessionSpeedMode, newSubagentSpeedMode]) {
     if (speed !== undefined && speed !== null && speed !== 'standard' && speed !== 'fast' && speed !== 'ultrafast') return undefined
   }
+  const transport = value['transport']
+  if (transport !== undefined && transport !== null && (typeof transport !== 'string' || !OPENAI_CODEX_TRANSPORTS.some(mode => mode === transport))) return undefined
   const reasoningEffort = value['reasoningEffort']
   if (reasoningEffort !== undefined && reasoningEffort !== null && (typeof reasoningEffort !== 'string' || !OPENAI_CODEX_REASONING_EFFORTS.some(effort => effort === reasoningEffort))) return undefined
   const models = value['models']
@@ -181,6 +197,7 @@ export function decodeOpenAICodexSettings(value: unknown): OpenAICodexSettingsCo
   if (typeof searchMaxOutputTokens !== 'number' || !Number.isInteger(searchMaxOutputTokens) || searchMaxOutputTokens < 1) return undefined
   const overrides = resolveOpenAICodexContextWindowOverrides(contextWindowOverrides)
   return {
+    transport: parseOpenAICodexTransportMode(transport) ?? DEFAULT_OPENAI_CODEX_TRANSPORT,
     newSessionSpeedMode: parseOpenAICodexSpeedDefault(newSessionSpeedMode) ?? undefined,
     newSubagentSpeedMode: parseOpenAICodexSpeedDefault(newSubagentSpeedMode) ?? undefined,
     reasoningEffort: parseOpenAICodexReasoningEffort(reasoningEffort) ?? undefined,

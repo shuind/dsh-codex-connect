@@ -13,13 +13,14 @@ import {
   parseOpenAICodexImageModelHint,
 } from './shared/settings.ts'
 import type { OpenAICodexSearchContextSize, OpenAICodexSearchMode } from './shared/settings.ts'
-import { parseOpenAICodexReasoningEffort, parseOpenAICodexSpeedDefault } from './shared/models.ts'
-import type { OpenAICodexReasoningEffort, OpenAICodexSpeedMode } from './shared/models.ts'
+import { parseOpenAICodexReasoningEffort, parseOpenAICodexSpeedDefault, parseOpenAICodexTransportMode } from './shared/models.ts'
+import type { OpenAICodexReasoningEffort, OpenAICodexSpeedMode, OpenAICodexTransportMode } from './shared/models.ts'
 import { OPENAI_CODEX_AUTHORIZATION_TIMEOUT_MS } from './features/auth/auth-flow.ts'
 import { assertOpenAICodexContextWindowOverrides, openAICodexModelCatalog } from './features/provider/adapter.ts'
 
 /** Plain configuration accepted by direct Cordis composition and unit tests. */
 export interface Config {
+  transport?: OpenAICodexTransportMode | null | undefined
   newSessionSpeedMode?: OpenAICodexSpeedMode | null | undefined
   newSubagentSpeedMode?: OpenAICodexSpeedMode | null | undefined
   reasoningEffort?: OpenAICodexReasoningEffort | null | undefined
@@ -42,6 +43,7 @@ export interface Config {
 
 /** Runtime configuration exposes each editable field through Cordis's public Volatile type. */
 export interface VolatileConfig {
+  transport: Volatile<OpenAICodexTransportMode | null | undefined>
   newSessionSpeedMode: Volatile<OpenAICodexSpeedMode | null | undefined>
   newSubagentSpeedMode: Volatile<OpenAICodexSpeedMode | null | undefined>
   reasoningEffort: Volatile<OpenAICodexReasoningEffort | null | undefined>
@@ -78,6 +80,7 @@ function parseSettingsContextWindowOverrides(
 }
 
 export const Config: z<Config, VolatileConfig> = z.object({
+  transport: z.transform(z.union([z.const(undefined), z.const(null), z.string()]), parseOpenAICodexTransportMode).volatile(),
   newSessionSpeedMode: z.transform(z.union([z.const(undefined), z.const(null), z.string()]), parseOpenAICodexSpeedDefault).volatile(),
   newSubagentSpeedMode: z.transform(z.union([z.const(undefined), z.const(null), z.string()]), parseOpenAICodexSpeedDefault).volatile(),
   reasoningEffort: z.transform(z.union([z.const(undefined), z.const(null), z.string()]), parseOpenAICodexReasoningEffort).volatile(),

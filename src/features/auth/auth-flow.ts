@@ -1,6 +1,6 @@
 /** Lifecycle owner for interactive Web OAuth login, manual callback, and account mutations. */
 
-import type { AuthEvent, AuthPrompt } from '@earendil-works/pi-ai'
+import type { AuthEvent, AuthPrompt } from '../../platform/auth/types.ts'
 import { publicAuthError as safeMessage } from '../../shared/auth.ts'
 import {
   isOpenAICodexReauthRequiredError,

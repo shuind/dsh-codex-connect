@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { runBoundedCommand } from './lib/bounded-command.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const missingHostPeers = new Set(['@deepseek-ai/schemastery', '@earendil-works/pi-ai'])
+const missingHostPeers = new Set(['@deepseek-ai/schemastery'])
 const packageJson = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
 const fixture = await mkdtemp(join(tmpdir(), 'codex-connect-isolated-import-'))
 
@@ -55,7 +55,7 @@ try {
     const outdated = result.stderr.includes('volatile is not a function')
     throw new Error(`isolated plugin import failed (exit=${result.status ?? 'unknown'}, missing=${missing ?? 'none'}, outdatedSchema=${outdated})`)
   }
-  process.stdout.write('isolated plugin import passed without host schemastery or pi-ai peers\n')
+  process.stdout.write('isolated plugin import passed without host schemastery or pi-ai dependencies\n')
 
   const doctor = await runBoundedCommand(
     process.execPath,

@@ -1,0 +1,508 @@
+import { zstdDecompressSync } from 'node:zlib'
+import { describe, expect, it, vi } from 'vitest'
+import {
+  BlockAssembler,
+  createAssistantMessage,
+  createToolResultMessage,
+  createUserMessage,
+  ToolCallId,
+  type Message,
+  type StreamChunk,
+} from '@deepseek-ai/dsh-llm'
+import {
+  codexBaselineModels,
+  createOpenAICodexAdapter,
+} from '../../src/features/provider/adapter.ts'
+import { OPENAI_BETA_RESPONSES_WEBSOCKETS } from '../../src/features/provider/wire/headers.ts'
+import { buildCodexWirePayload } from '../../src/features/provider/wire/request.ts'
+import type { CodexWebSocketLike } from '../../src/features/provider/wire/types.ts'
+import { OPENAI_CODEX_PROVIDER, type OpenAICodexCredentialStore } from '../../src/platform/auth/store.ts'
+import type { OAuthCredential } from '../../src/platform/auth/types.ts'
+
+function fakeJwt(accountId: string): string {
+  const enc = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
+  return `${enc({ alg: 'none' })}.${enc({ 'https://api.openai.com/auth': { chatgpt_account_id: accountId } })}.sig`
+}
+
+function fakeCredentialStore(accountId = 'acc_live_1'): OpenAICodexCredentialStore {
+  const cred: OAuthCredential = {
+    type: 'oauth',
+    access: fakeJwt(accountId),
+    refresh: 'ref_tok',
+    expires: Date.now() + 3_600_000,
+    accountId,
+  }
+  const captured = {
+    read: async () => cred,
+    modify: async () => cred,
+  }
+  return { captureActiveAccount: async () => captured } as unknown as OpenAICodexCredentialStore
+}
+
+class MockWebSocket implements CodexWebSocketLike {
+  readyState = 0
+  readonly sentFrames: Record<string, unknown>[] = []
+  readonly closeCalls: Array<{ code?: number; reason?: string }> = []
+  private readonly listeners = new Map<string, Set<(event: unknown) => void>>()
+
+  constructor(
+    readonly url: string,
+    readonly headers: Record<string, string>,
+    private readonly onSend: (frame: Record<string, unknown>, socket: MockWebSocket) => void,
+    autoOpen = true,
+  ) {
+    if (autoOpen) {
+      queueMicrotask(() => {
+        if (this.readyState === 0) {
+          this.readyState = 1
+          this.emit('open', {})
+        }
+      })
+    }
+  }
+
+  addEventListener(type: 'open' | 'message' | 'error' | 'close', listener: (event: unknown) => void): void {
+    let set = this.listeners.get(type)
+    if (set === undefined) { set = new Set(); this.listeners.set(type, set) }
+    set.add(listener)
+  }
+
+  removeEventListener(type: 'open' | 'message' | 'error' | 'close', listener: (event: unknown) => void): void {
+    this.listeners.get(type)?.delete(listener)
+  }
+
+  emit(type: 'open' | 'message' | 'error' | 'close', event: unknown): void {
+    for (const listener of [...(this.listeners.get(type) ?? [])]) listener(event)
+  }
+
+  emitJson(payload: Record<string, unknown>): void {
+    this.emit('message', { data: JSON.stringify(payload) })
+  }
+
+  send(data: string): void {
+    const parsed = JSON.parse(data) as Record<string, unknown>
+    this.sentFrames.push(parsed)
+    this.onSend(parsed, this)
+  }
+
+  close(code?: number, reason?: string): void {
+    this.closeCalls.push({
+      ...(code === undefined ? {} : { code }),
+      ...(reason === undefined ? {} : { reason }),
+    })
+    this.readyState = 3
+  }
+}
+
+async function collectStream(stream: AsyncIterable<StreamChunk>): Promise<{ chunks: StreamChunk[]; assembler: BlockAssembler }> {
+  const chunks: StreamChunk[] = []
+  const assembler = new BlockAssembler()
+  for await (const chunk of stream) {
+    chunks.push(chunk)
+    assembler.push(chunk)
+  }
+  return { chunks, assembler }
+}
+
+function sseResponse(events: Record<string, unknown>[]): Response {
+  const body = events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n'
+  return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+}
+
+describe('Native Codex WebSocket pool & continuation', () => {
+  it('reuses one WebSocket across turns with previous_response_id delta continuation, disjoint usage, and instant dispose', async () => {
+    const sockets: MockWebSocket[] = []
+    let turn = 0
+    const adapter = createOpenAICodexAdapter(fakeCredentialStore('acc_ws_1'), () => undefined, {
+      websocketFactory: (url, headers) => {
+        const socket = new MockWebSocket(url, headers, (_frame, ws) => {
+          turn += 1
+          if (turn === 1) {
+            queueMicrotask(() => {
+              ws.emitJson({ type: 'response.created', response: { id: 'resp_turn_1', model: 'gpt-6.2-sol' } })
+              ws.emitJson({ type: 'response.output_item.added', output_index: 0, item: { type: 'reasoning', id: 'rs_1' } })
+              ws.emitJson({ type: 'response.reasoning_summary_text.delta', output_index: 0, delta: 'Thinking...' })
+              ws.emitJson({
+                type: 'response.output_item.done',
+                output_index: 0,
+                item: { type: 'reasoning', id: 'rs_1', summary: [{ type: 'summary_text', text: 'Thinking...' }] },
+              })
+              ws.emitJson({
+                type: 'response.output_item.added',
+                output_index: 1,
+                item: { type: 'function_call', id: 'fc_1', call_id: 'call_1', name: 'bash', arguments: '' },
+              })
+              ws.emitJson({ type: 'response.function_call_arguments.delta', output_index: 1, delta: '{"cmd":"echo ok"}' })
+              ws.emitJson({
+                type: 'response.output_item.done',
+                output_index: 1,
+                item: { type: 'function_call', id: 'fc_1', call_id: 'call_1', name: 'bash', arguments: '{"cmd":"echo ok"}' },
+              })
+              ws.emitJson({
+                type: 'response.completed',
+                response: {
+                  id: 'resp_turn_1',
+                  model: 'gpt-6.2-sol',
+                  status: 'completed',
+                  output: [
+                    // encrypted_content delivered only in response.completed.response.output (backfill path)
+                    { type: 'reasoning', id: 'rs_1', encrypted_content: 'enc_blob_v1', summary: [{ type: 'summary_text', text: 'Thinking...' }] },
+                  ],
+                  usage: {
+                    input_tokens: 1000,
+                    input_tokens_details: { cached_tokens: 800 },
+                    output_tokens: 120,
+                    output_tokens_details: { reasoning_tokens: 40 },
+                    total_tokens: 1120,
+                  },
+                },
+              })
+            })
+          } else {
+            queueMicrotask(() => {
+              ws.emitJson({ type: 'response.created', response: { id: 'resp_turn_2', model: 'gpt-6.2-sol' } })
+              ws.emitJson({ type: 'response.output_item.added', output_index: 0, item: { type: 'message', id: 'msg_2', role: 'assistant', phase: 'final_answer' } })
+              ws.emitJson({ type: 'response.output_text.delta', output_index: 0, delta: 'DONE' })
+              ws.emitJson({
+                type: 'response.output_item.done',
+                output_index: 0,
+                item: { type: 'message', id: 'msg_2', role: 'assistant', phase: 'final_answer', content: [{ type: 'output_text', text: 'DONE', annotations: [] }] },
+              })
+              ws.emitJson({
+                type: 'response.completed',
+                response: {
+                  id: 'resp_turn_2',
+                  status: 'completed',
+                  output: [],
+                  usage: { input_tokens: 1050, input_tokens_details: { cached_tokens: 1000 }, output_tokens: 5, total_tokens: 1055 },
+                },
+              })
+            })
+          }
+        })
+        sockets.push(socket)
+        return socket
+      },
+    })
+
+    const sessionId = 'sess-ws-reuse' as never
+    const tools = [{ name: 'bash', description: 'Run shell', parameters: { type: 'object', properties: { cmd: { type: 'string' } } } }]
+    const userMsg = createUserMessage({ content: [{ type: 'text', text: 'Run echo ok' }], source: { kind: 'user' } })
+
+    const first = await collectStream(adapter.stream({
+      provider: OPENAI_CODEX_PROVIDER,
+      model: 'gpt-6.2-sol',
+      system: 'Be concise.',
+      messages: [userMsg],
+      tools,
+      sessionId,
+    }))
+
+    expect(first.assembler.finish).toEqual({ kind: 'tool-calls' })
+    expect(first.assembler.usage).toEqual({
+      inputTokens: 200,
+      cacheReadTokens: 800,
+      outputTokens: 120,
+      reasoningTokens: 40,
+      totalTokens: 1120,
+    })
+    expect(sockets).toHaveLength(1)
+    expect(sockets[0]!.url).toBe('wss://chatgpt.com/backend-api/codex/responses')
+    expect(sockets[0]!.headers['openai-beta']).toBe(OPENAI_BETA_RESPONSES_WEBSOCKETS)
+    expect(sockets[0]!.headers['chatgpt-account-id']).toBe('acc_ws_1')
+    expect(sockets[0]!.headers['session-id']).toBe('sess-ws-reuse')
+    expect(sockets[0]!.sentFrames[0]).toMatchObject({
+      type: 'response.create',
+      model: 'gpt-6.2-sol',
+      store: false,
+      stream: true,
+    })
+    expect(sockets[0]!.sentFrames[0]!['instructions']).toBeUndefined()
+    expect((sockets[0]!.sentFrames[0]!['input'] as unknown[])[0]).toEqual({ role: 'developer', content: 'Be concise.' })
+
+    // Turn 2: feed back the assembled assistant message (with backfilled encrypted_content) + tool result
+    const assistantMsg = first.assembler.message({
+      provider: OPENAI_CODEX_PROVIDER,
+      model: 'gpt-6.2-sol',
+      ...(first.assembler.replayState === undefined ? {} : { replayState: first.assembler.replayState }),
+    })
+    const toolResult = createToolResultMessage({
+      callId: ToolCallId('call_1|fc_1'),
+      content: [{ type: 'text', text: 'ok' }],
+      isError: false,
+    })
+
+    const second = await collectStream(adapter.stream({
+      provider: OPENAI_CODEX_PROVIDER,
+      model: 'gpt-6.2-sol',
+      system: 'Be concise.',
+      messages: [userMsg, assistantMsg, toolResult],
+      tools,
+      sessionId,
+    }))
+
+    expect(second.assembler.finish).toEqual({ kind: 'stop' })
+    expect(second.assembler.blocks()).toEqual([{ type: 'text', text: 'DONE' }])
+    expect(sockets).toHaveLength(1)
+    expect(sockets[0]!.sentFrames).toHaveLength(2)
+    expect(sockets[0]!.sentFrames[1]).toMatchObject({
+      type: 'response.create',
+      previous_response_id: 'resp_turn_1',
+      input: [{ type: 'function_call_output', call_id: 'call_1', output: 'ok' }],
+    })
+    expect(adapter.getWebSocketStats('sess-ws-reuse')).toMatchObject({
+      requests: 2,
+      connectionsCreated: 1,
+      connectionsReused: 1,
+      deltaRequests: 1,
+      fullContextRequests: 1,
+      sseFallbacks: 0,
+    })
+
+    // Instant cleanup on Headless exit
+    adapter.dispose()
+    expect(sockets[0]!.closeCalls).toEqual([{ code: 1000, reason: 'dispose' }])
+  })
+
+  it('rotates on websocket_connection_limit_reached and resets continuation on previous_response_not_found', async () => {
+    const sockets: MockWebSocket[] = []
+    let attempt = 0
+    const adapter = createOpenAICodexAdapter(fakeCredentialStore(), () => undefined, {
+      retryBaseDelayMs: 0,
+      websocketFactory: (url, headers) => {
+        const socket = new MockWebSocket(url, headers, (frame, ws) => {
+          attempt += 1
+          queueMicrotask(() => {
+            if (attempt === 1) {
+              ws.emitJson({ type: 'error', error: { code: 'websocket_connection_limit_reached', message: '60m limit reached' } })
+            } else if (attempt === 2) {
+              ws.emitJson({ type: 'response.output_item.done', output_index: 0, item: { type: 'message', id: 'msg_ok', role: 'assistant', content: [{ type: 'output_text', text: 'rotated-ok', annotations: [] }] } })
+              ws.emitJson({ type: 'response.completed', response: { id: 'resp_rot', status: 'completed', output: [], usage: { input_tokens: 10, output_tokens: 2 } } })
+            } else if (attempt === 3) {
+              expect(frame['previous_response_id']).toBe('resp_rot')
+              ws.emitJson({ type: 'error', error: { code: 'previous_response_not_found', message: 'response expired' } })
+            } else {
+              expect(frame['previous_response_id']).toBeUndefined()
+              ws.emitJson({ type: 'response.output_item.done', output_index: 0, item: { type: 'message', id: 'msg_full', role: 'assistant', content: [{ type: 'output_text', text: 'resent-full', annotations: [] }] } })
+              ws.emitJson({ type: 'response.completed', response: { id: 'resp_full', status: 'completed', output: [], usage: { input_tokens: 20, output_tokens: 2 } } })
+            }
+          })
+        })
+        sockets.push(socket)
+        return socket
+      },
+    })
+
+    const user1 = createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } })
+    const res1 = await collectStream(adapter.stream({
+      provider: OPENAI_CODEX_PROVIDER,
+      model: 'gpt-6.2-sol',
+      messages: [user1],
+      sessionId: 'sess-rotate' as never,
+    }))
+    expect(res1.assembler.finish).toEqual({ kind: 'stop' })
+    expect(res1.assembler.blocks()).toEqual([{ type: 'text', text: 'rotated-ok' }])
+    expect(sockets).toHaveLength(2)
+
+    const assistant1 = res1.assembler.message({
+      provider: OPENAI_CODEX_PROVIDER,
+      model: 'gpt-6.2-sol',
+      ...(res1.assembler.replayState === undefined ? {} : { replayState: res1.assembler.replayState }),
+    })
+    const user2 = createUserMessage({ content: [{ type: 'text', text: 'follow up' }], source: { kind: 'user' } })
+    const res2 = await collectStream(adapter.stream({
+      provider: OPENAI_CODEX_PROVIDER,
+      model: 'gpt-6.2-sol',
+      messages: [user1, assistant1, user2],
+      sessionId: 'sess-rotate' as never,
+    }))
+    expect(res2.assembler.finish).toEqual({ kind: 'stop' })
+    expect(res2.assembler.blocks()).toEqual([{ type: 'text', text: 'resent-full' }])
+    expect(attempt).toBe(4)
+    adapter.dispose()
+  })
+
+  it('automatically falls back from WebSocket to zstd-capable HTTP SSE in auto mode and remembers fallback per session', async () => {
+    let wsAttempts = 0
+    const fetchBodies: Record<string, unknown>[] = []
+    const fetchImpl = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const headers = new Headers(init?.headers)
+      const raw = init?.body
+      const decoded = raw instanceof Uint8Array && headers.get('content-encoding') === 'zstd'
+        ? Buffer.from(zstdDecompressSync(raw)).toString('utf8')
+        : String(raw)
+      fetchBodies.push(JSON.parse(decoded) as Record<string, unknown>)
+      return sseResponse([
+        { type: 'response.output_item.done', output_index: 0, item: { type: 'message', id: 'msg_sse', role: 'assistant', content: [{ type: 'output_text', text: 'from-sse', annotations: [] }] } },
+        { type: 'response.completed', response: { id: 'resp_sse', status: 'completed', output: [], usage: { input_tokens: 20, output_tokens: 3 } } },
+      ])
+    })
+
+    const adapter = createOpenAICodexAdapter(fakeCredentialStore(), () => undefined, {
+      retryBaseDelayMs: 0,
+      fetchImpl: fetchImpl as unknown as typeof globalThis.fetch,
+      websocketFactory: (url, headers) => {
+        wsAttempts += 1
+        const socket = new MockWebSocket(url, headers, () => undefined, false)
+        queueMicrotask(() => { socket.emit('error', { message: 'ECONNREFUSED' }) })
+        return socket
+      },
+    })
+
+    const sessionId = 'sess-fallback' as never
+    const req = {
+      provider: OPENAI_CODEX_PROVIDER,
+      model: 'gpt-6.2-sol',
+      messages: [createUserMessage({ content: [{ type: 'text', text: 'x'.repeat(2048) }], source: { kind: 'user' } })],
+      sessionId,
+    }
+    const first = await collectStream(adapter.stream(req))
+    const second = await collectStream(adapter.stream(req))
+
+    expect(first.assembler.blocks()).toEqual([{ type: 'text', text: 'from-sse' }])
+    expect(second.assembler.blocks()).toEqual([{ type: 'text', text: 'from-sse' }])
+    expect(wsAttempts).toBe(1) // Second turn skips WS directly due to sticky session fallback.
+    expect(fetchBodies).toHaveLength(2)
+    expect(adapter.getWebSocketStats('sess-fallback')?.sseFallbacks).toBe(1)
+    adapter.dispose()
+  })
+
+  it('retries pre-output server_overloaded errors cleanly but NEVER retries after partial output chunks', async () => {
+    let calls = 0
+    const fetchPreOutput = vi.fn(async () => {
+      calls += 1
+      if (calls === 1) {
+        return sseResponse([{ type: 'error', error: { code: 'server_overloaded', message: 'busy' } }])
+      }
+      return sseResponse([
+        { type: 'response.output_item.done', output_index: 0, item: { type: 'message', id: 'msg_retry', role: 'assistant', content: [{ type: 'output_text', text: 'recovered', annotations: [] }] } },
+        { type: 'response.completed', response: { id: 'resp_ok', status: 'completed', output: [], usage: { input_tokens: 5, output_tokens: 2 } } },
+      ])
+    })
+
+    const adapter1 = createOpenAICodexAdapter(fakeCredentialStore(), () => undefined, {
+      resolveTransport: () => 'sse',
+      retryBaseDelayMs: 0,
+      fetchImpl: fetchPreOutput as unknown as typeof globalThis.fetch,
+    })
+    const recovered = await collectStream(adapter1.stream({
+      provider: OPENAI_CODEX_PROVIDER,
+      model: 'gpt-6.2-sol',
+      messages: [createUserMessage({ content: [{ type: 'text', text: 'retry me' }], source: { kind: 'user' } })],
+    }))
+    expect(calls).toBe(2)
+    expect(recovered.assembler.finish).toEqual({ kind: 'stop' })
+    expect(recovered.assembler.blocks()).toEqual([{ type: 'text', text: 'recovered' }])
+
+    // Post-output failure MUST NOT retry
+    let postOutputCalls = 0
+    const fetchPostOutput = vi.fn(async () => {
+      postOutputCalls += 1
+      return sseResponse([
+        { type: 'response.output_item.added', output_index: 0, item: { type: 'message', id: 'msg_part', role: 'assistant' } },
+        { type: 'response.output_text.delta', output_index: 0, delta: 'partial ' },
+        { type: 'error', error: { code: 'server_overloaded', message: 'mid-stream failure' } },
+      ])
+    })
+    const adapter2 = createOpenAICodexAdapter(fakeCredentialStore(), () => undefined, {
+      resolveTransport: () => 'sse',
+      retryBaseDelayMs: 0,
+      fetchImpl: fetchPostOutput as unknown as typeof globalThis.fetch,
+    })
+    const failed = await collectStream(adapter2.stream({
+      provider: OPENAI_CODEX_PROVIDER,
+      model: 'gpt-6.2-sol',
+      messages: [createUserMessage({ content: [{ type: 'text', text: 'do not duplicate' }], source: { kind: 'user' } })],
+    }))
+    expect(postOutputCalls).toBe(1)
+    expect(failed.assembler.finish).toMatchObject({ kind: 'error', failure: { code: 'SERVER' } })
+  })
+})
+
+describe('GPT-6.2 wire invariants & legacy pi-ai v2 replay compatibility', () => {
+  it('replays legacy pi-ai v2 encrypted reasoning and preserves/strips fc_ ids by model match', async () => {
+    const sol62 = codexBaselineModels().find(entry => entry.id === 'gpt-6.2-sol')!
+    const sol61 = codexBaselineModels().find(entry => entry.id === 'gpt-6.1-sol')!
+
+    const legacyAssistant: Message = createAssistantMessage({
+      content: [
+        { type: 'reasoning', text: 'step' },
+        { type: 'text', text: 'calling tool' },
+        { type: 'tool-call', id: ToolCallId('call_9|fc_9'), name: 'bash', arguments: '{"cmd":"ls"}' },
+      ],
+      source: {
+        provider: OPENAI_CODEX_PROVIDER,
+        model: 'gpt-6.2-sol',
+        replayState: {
+          response: {
+            kind: 'pi-ai',
+            version: 2,
+            provider: OPENAI_CODEX_PROVIDER,
+            model: 'gpt-6.2-sol',
+            api: 'openai-codex-responses',
+          },
+          blocks: [
+            { type: 'reasoning', thinkingSignature: JSON.stringify({ type: 'reasoning', id: 'rs_legacy', encrypted_content: 'enc_legacy' }) },
+            { type: 'text', textSignature: JSON.stringify({ v: 1, id: 'msg_legacy', phase: 'commentary' }) },
+            { type: 'tool-call' },
+          ],
+        },
+      },
+    })
+
+    const sameModelPayload = await buildCodexWirePayload({
+      model: sol62,
+      request: {
+        provider: OPENAI_CODEX_PROVIDER,
+        model: sol62.id,
+        messages: [legacyAssistant],
+      },
+    })
+    expect(sameModelPayload.input).toEqual([
+      { type: 'reasoning', id: 'rs_legacy', encrypted_content: 'enc_legacy' },
+      {
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'output_text', text: 'calling tool', annotations: [] }],
+        status: 'completed',
+        id: 'msg_legacy',
+        phase: 'commentary',
+      },
+      {
+        type: 'function_call',
+        id: 'fc_9',
+        call_id: 'call_9',
+        name: 'bash',
+        arguments: '{"cmd":"ls"}',
+        status: 'completed',
+      },
+    ])
+
+    // Cross-model replay drops encrypted reasoning and fc_ id while keeping status: 'completed'.
+    const crossModelPayload = await buildCodexWirePayload({
+      model: sol61,
+      request: {
+        provider: OPENAI_CODEX_PROVIDER,
+        model: sol61.id,
+        messages: [legacyAssistant],
+      },
+    })
+    expect(crossModelPayload.input).toEqual([
+      {
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'output_text', text: 'calling tool', annotations: [] }],
+        status: 'completed',
+        id: 'msg_legacy',
+        phase: 'commentary',
+      },
+      {
+        type: 'function_call',
+        call_id: 'call_9',
+        name: 'bash',
+        arguments: '{"cmd":"ls"}',
+        status: 'completed',
+      },
+    ])
+  })
+})

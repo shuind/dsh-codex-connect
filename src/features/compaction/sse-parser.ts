@@ -1,7 +1,6 @@
-/** SSE parsing and synthetic assistant stream emission for native compaction responses. */
+/** SSE parsing and DSH StreamChunk emission for native Responses V2 compaction. */
 
-import { createAssistantMessageEventStream } from '@earendil-works/pi-ai'
-import type { Api, AssistantMessage, AssistantMessageEventStream, Model, Usage } from '@earendil-works/pi-ai'
+import type { StreamChunk, TokenUsage } from '@deepseek-ai/dsh-llm'
 import {
   encodeNativeCompactionCheckpoint,
   isRecord,
@@ -20,77 +19,37 @@ function usageNumber(record: JsonRecord | undefined, key: string): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0
 }
 
-function emptyUsage(): Usage {
-  return {
-    input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-  }
-}
-
-function compactUsage(raw: JsonRecord | undefined): Usage {
-  if (raw === undefined) return emptyUsage()
+function compactUsage(raw: JsonRecord | undefined): TokenUsage {
+  if (raw === undefined) return { inputTokens: 0, outputTokens: 0 }
   const inputDetails = isRecord(raw['input_tokens_details']) ? raw['input_tokens_details'] : undefined
   const outputDetails = isRecord(raw['output_tokens_details']) ? raw['output_tokens_details'] : undefined
   const inputTokens = usageNumber(raw, 'input_tokens')
   const cacheRead = usageNumber(inputDetails, 'cached_tokens')
   const cacheWrite = usageNumber(inputDetails, 'cache_write_tokens')
+  const outputTokens = usageNumber(raw, 'output_tokens')
+  const reasoningTokens = usageNumber(outputDetails, 'reasoning_tokens')
+  const totalTokens = usageNumber(raw, 'total_tokens')
   return {
-    input: Math.max(0, inputTokens - cacheRead - cacheWrite),
-    output: usageNumber(raw, 'output_tokens'),
-    cacheRead,
-    cacheWrite,
-    reasoning: usageNumber(outputDetails, 'reasoning_tokens'),
-    totalTokens: usageNumber(raw, 'total_tokens'),
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    inputTokens: Math.max(0, inputTokens - cacheRead - cacheWrite),
+    outputTokens,
+    ...(totalTokens > 0 ? { totalTokens } : {}),
+    ...(cacheRead > 0 ? { cacheReadTokens: cacheRead } : {}),
+    ...(cacheWrite > 0 ? { cacheWriteTokens: cacheWrite } : {}),
+    ...(reasoningTokens > 0 ? { reasoningTokens } : {}),
   }
 }
 
-export function markerStream(model: Model<Api>, response: CompactResponse): AssistantMessageEventStream {
-  const stream = createAssistantMessageEventStream()
+/** Yield a DSH chunk sequence carrying the encoded native compaction checkpoint marker. */
+export async function* markerChunks(response: CompactResponse): AsyncGenerator<StreamChunk> {
   const text = encodeNativeCompactionCheckpoint(response.output)
-  const partial: AssistantMessage = {
-    role: 'assistant',
-    content: [],
-    api: 'openai-codex-responses',
-    provider: model.provider,
-    model: model.id,
-    ...(response.id === undefined ? {} : { responseId: response.id }),
-    usage: compactUsage(response.usage),
-    stopReason: 'stop',
-    timestamp: Date.now(),
-  }
-  queueMicrotask(() => {
-    stream.push({ type: 'start', partial })
-    partial.content.push({ type: 'text', text: '' })
-    stream.push({ type: 'text_start', contentIndex: 0, partial })
-    ;(partial.content[0] as { type: 'text'; text: string }).text = text
-    stream.push({ type: 'text_delta', contentIndex: 0, delta: text, partial })
-    stream.push({ type: 'text_end', contentIndex: 0, content: text, partial })
-    stream.push({ type: 'done', reason: 'stop', message: partial })
-  })
-  return stream
+  yield { type: 'block-start', index: 0, blockType: 'text' }
+  yield { type: 'text-delta', index: 0, text }
+  yield { type: 'block-end', index: 0, block: { type: 'text', text } }
+  yield { type: 'usage', usage: compactUsage(response.usage) }
+  yield { type: 'finish', reason: { kind: 'stop' } }
 }
 
-export function failedStream(model: Model<Api>, error: unknown, signal?: AbortSignal): AssistantMessageEventStream {
-  const stream = createAssistantMessageEventStream()
-  const aborted = signal?.aborted === true
-  const failure: AssistantMessage = {
-    role: 'assistant',
-    content: [],
-    api: 'openai-codex-responses',
-    provider: model.provider,
-    model: model.id,
-    usage: emptyUsage(),
-    stopReason: aborted ? 'aborted' : 'error',
-    errorMessage: error instanceof Error ? error.message : String(error),
-    timestamp: Date.now(),
-  }
-  queueMicrotask(() => {
-    stream.push({ type: 'error', reason: aborted ? 'aborted' : 'error', error: failure })
-  })
-  return stream
-}
-
+/** Parse one native compaction SSE stream and combine retained user turns with the opaque compaction item. */
 export async function parseCompactResponse(response: Response, retained: readonly unknown[]): Promise<CompactResponse> {
   if (response.body === null) throw new Error('OpenAI Codex native compaction response had no body')
   const reader = response.body.getReader()
@@ -158,7 +117,7 @@ export async function parseCompactResponse(response: Response, retained: readonl
   }
   if (!completed) throw new Error('OpenAI Codex native compaction stream ended before response.completed')
   if (compactionCount !== 1 || compaction === undefined) {
-    throw new Error(`OpenAI Codex native compaction expected exactly one compaction item, received ${compactionCount} of ${outputCount} output items`)
+    throw new Error(`OpenAI Codex native compaction expected exactly one compaction item, received ${String(compactionCount)} of ${String(outputCount)} output items`)
   }
   return {
     ...(responseId === undefined ? {} : { id: responseId }),

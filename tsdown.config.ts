@@ -38,7 +38,6 @@ export default [
     },
     deps: {
       neverBundle: [
-        '@earendil-works/pi-ai',
         '@deepseek-ai/schemastery',
         '@deepseek-ai/cordis',
         '@deepseek-ai/dsh-agent',
@@ -46,7 +45,6 @@ export default [
         '@deepseek-ai/dsh-fs',
         '@deepseek-ai/dsh-host-webserver',
         '@deepseek-ai/dsh-llm',
-        '@deepseek-ai/dsh-llm-pi-ai',
         '@deepseek-ai/dsh-session',
         '@deepseek-ai/dsh-settings',
         '@deepseek-ai/dsh-tools',

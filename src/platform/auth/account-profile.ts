@@ -1,7 +1,7 @@
 /** Safe browser labels and composite identity derived locally from OpenAI Codex OAuth JWTs. */
 
 import { Buffer } from 'node:buffer'
-import type { OAuthCredential } from '@earendil-works/pi-ai'
+import type { OAuthCredential } from './types.ts'
 
 const AUTH_CLAIM = 'https://api.openai.com/auth'
 const PROFILE_CLAIM = 'https://api.openai.com/profile'

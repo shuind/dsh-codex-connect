@@ -3,11 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zstdDecompressSync } from 'node:zlib'
 import { Context } from '@deepseek-ai/cordis'
-import { normalizeContext } from '@earendil-works/pi-ai'
-import type { Context as PiContext, SimpleStreamOptions } from '@earendil-works/pi-ai'
 import { CompactionId, compactCheckpointSource } from '@deepseek-ai/dsh-compaction'
 import type {} from '@deepseek-ai/dsh-compaction-basic'
-import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex'
 import {
   BlockAssembler,
   createUserMessage,
@@ -23,10 +20,15 @@ import {
   OPENAI_CODEX_NATIVE_COMPACTION_RETAINED_BYTES,
   decodeNativeCompactionCheckpoint,
   encodeNativeCompactionCheckpoint,
+  getNativeCompactionScope,
   retainedNativeCompactionInput,
   streamWithNativeCompactionScope,
-  withOpenAICodexNativeCompaction,
 } from '../../src/features/compaction/index.ts'
+import { codexBaselineModels } from '../../src/features/provider/adapter.ts'
+import { streamCodexResponses } from '../../src/features/provider/wire/client.ts'
+import { buildCodexWirePayload } from '../../src/features/provider/wire/request.ts'
+import type { CodexWireHooks } from '../../src/features/provider/wire/types.ts'
+import { CodexWebSocketPool } from '../../src/features/provider/wire/websocket.ts'
 
 let context: Context | undefined
 let root: string | undefined
@@ -95,7 +97,7 @@ function trustedCheckpoint(text: string): Message {
   })
 }
 
-async function fixture(config: OpenAICodex.Config = { enableNativeCompaction: true }): Promise<Context> {
+async function fixture(config: OpenAICodex.Config = { enableNativeCompaction: true, transport: 'sse' }): Promise<Context> {
   root = await mkdtemp(join(tmpdir(), 'codex-native-compaction-'))
   vi.stubEnv('DSH_HOME', root)
   const store = new OpenAICodex.OpenAICodexCredentialStore()
@@ -107,7 +109,7 @@ async function fixture(config: OpenAICodex.Config = { enableNativeCompaction: tr
   context = ctx
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(WebRuntime)
-  await ctx.plugin(OpenAICodex, config)
+  await ctx.plugin(OpenAICodex, { transport: 'sse', ...config })
   return ctx
 }
 
@@ -208,49 +210,53 @@ describe('native compaction checkpoint codec', () => {
 
 describe('native checkpoint payload callback composition', () => {
   it.each(['sync-observer', 'async-observer', 'mutating-observer', 'replacement'] as const)(
-    'preserves expansion through the real pi-ai provider with a %s callback',
+    'preserves expansion through the native wire client with a %s callback',
     async mode => {
-      const nativeProvider = withOpenAICodexNativeCompaction(openaiCodexProvider())
-      const piModel = nativeProvider.getModels().find(candidate => candidate.id === model)
-      if (piModel === undefined) throw new Error('missing synthetic test model')
+      const spec = codexBaselineModels().find(candidate => candidate.id === model)!
       const items = [
         { role: 'user', content: [{ type: 'input_text', text: 'retained callback history' }] },
         { type: 'compaction', id: 'cmp_callback', encrypted_content: 'synthetic-callback-opaque' },
       ]
       const wires: Record<string, unknown>[] = []
-      vi.stubGlobal('fetch', vi.fn(async (_input: unknown, init?: RequestInit) => {
+      const fetchMock = vi.fn(async (_input: unknown, init?: RequestInit) => {
         if (init === undefined) throw new Error('missing request init')
         wires.push(requestJson(init))
         return ordinaryResponse('callback continued')
-      }))
-      const onPayload = vi.fn<NonNullable<SimpleStreamOptions['onPayload']>>((payload, payloadModel) => {
+      })
+      const onPayload = vi.fn<NonNullable<CodexWireHooks['onPayload']>>((payload, payloadModel) => {
         expect(payloadModel.id).toBe(model)
-        const body = payload as Record<string, unknown>
-        expect(body.input).toEqual(expect.arrayContaining(items))
-        expect(JSON.stringify(body.input)).not.toContain('dsh-codex-connect-native-checkpoint:')
-        if (mode === 'replacement') return { ...body, text: { verbosity: 'high' } }
-        if (mode === 'mutating-observer') body.text = { verbosity: 'high' }
+        expect(payload.input).toEqual(expect.arrayContaining(items))
+        expect(JSON.stringify(payload.input)).not.toContain('dsh-codex-connect-native-checkpoint:')
+        if (mode === 'replacement') return { ...payload, text: { verbosity: 'high' } }
+        if (mode === 'mutating-observer') payload.text = { verbosity: 'high' }
         return mode === 'async-observer' ? Promise.resolve(undefined) : undefined
       })
+      const pool = new CodexWebSocketPool()
       const scoped = streamWithNativeCompactionScope(async function* (prepared) {
-        const messages: PiContext['messages'] = prepared.messages.map(message => ({
-          role: 'user',
-          content: message.content.map(block => {
-            if (block.type !== 'text') throw new Error('expected a text-only fixture')
-            return { type: 'text', text: block.text }
-          }),
-          timestamp: Date.now(),
-        }))
-        const result = await nativeProvider.streamSimple(piModel, normalizeContext({ messages }), {
-          apiKey: accessToken('callback-fixture'), transport: 'sse', maxRetries: 0, onPayload,
-        }).result()
-        expect(result.stopReason).toBe('stop')
-        yield* []
+        const compactionScope = getNativeCompactionScope()
+        const payload = await buildCodexWirePayload({
+          model: spec,
+          request: prepared,
+          ...(compactionScope === undefined ? {} : { compactionScope }),
+        })
+        yield* streamCodexResponses({
+          model: spec,
+          payload,
+          credentials: { access: accessToken('callback-fixture'), accountId: 'callback-fixture' },
+          transport: 'sse',
+          pool,
+          fetchImpl: fetchMock as unknown as typeof globalThis.fetch,
+          hooks: { onPayload },
+        })
       }, {
-        provider, model,
+        provider,
+        model,
         messages: [trustedCheckpoint(encodeNativeCompactionCheckpoint(items))],
       }, false)
-      for await (const chunk of scoped) throw new Error(`unexpected fixture chunk: ${chunk.type}`)
+      const assembler = new BlockAssembler()
+      for await (const chunk of scoped) assembler.push(chunk)
+      pool.dispose()
+      expect(assembler.finish).toEqual({ kind: 'stop' })
       expect(onPayload).toHaveBeenCalledTimes(1)
       expect(wires).toHaveLength(1)
       expect(wires[0]!.input).toEqual(expect.arrayContaining(items))

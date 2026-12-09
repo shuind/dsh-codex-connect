@@ -1,101 +1,122 @@
-/** Codex model catalog shared by the runtime adapter and standalone diagnostics. */
+/** Native Codex model catalog shared by the runtime adapter, settings, and standalone diagnostics. */
 
-import type { Model, Provider } from '@earendil-works/pi-ai'
-import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex'
-import type { OpenAICodexModelCatalogEntry } from '../../shared/models.ts'
+import type { OpenAICodexModelCatalogEntry, OpenAICodexReasoningEffort } from '../../shared/models.ts'
 import { openAICodexContextLimit, sortOpenAICodexModels } from '../../shared/models.ts'
 import { OPENAI_CODEX_PROVIDER } from '../../platform/auth/store.ts'
+import { DEFAULT_CODEX_BASE_URL } from './wire/headers.ts'
+import type { CodexModelCompat, CodexModelSpec, CodexTransportMode } from './wire/types.ts'
 
-/** Official Codex id supplied when the installed pi-ai catalog predates Astra. */
+/** Official Codex Astra model id. */
 export const OPENAI_CODEX_ASTRA_MODEL_ID = 'gpt-6-astra'
 
-// Work/Codex product default; the older embedded catalog remains the override-ceiling source.
-// https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex
-const SOL61_CONTEXT_WINDOW = 500_000
+/** Default transport: persistent WebSocket pool with incremental continuation and automatic SSE fallback. */
+export const OPENAI_CODEX_TRANSPORT: CodexTransportMode = 'auto'
 
-// Official Codex client default for Sol62; not the separate API product limit.
-const SOL62_CONTEXT_WINDOW = 500_000
+const GPT56_THINKING_MAP: Readonly<Partial<Record<OpenAICodexReasoningEffort, string | null>>> = Object.freeze({
+  off: null,
+  minimal: 'low',
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+  xhigh: 'xhigh',
+  max: 'max',
+})
 
-// Official Codex client default for Terra; not the separate API product limit.
-const TERRA61_CONTEXT_WINDOW = 500_000
+const GPT6_THINKING_MAP: Readonly<Partial<Record<OpenAICodexReasoningEffort, string | null>>> = Object.freeze({
+  off: null,
+  minimal: null,
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+  xhigh: 'xhigh',
+  max: 'max',
+})
 
-const OPENAI_CODEX_ASTRA_MODEL: Model<'openai-codex-responses'> = {
-  id: OPENAI_CODEX_ASTRA_MODEL_ID,
-  name: 'GPT-6-Astra',
-  api: 'openai-codex-responses',
-  provider: OPENAI_CODEX_PROVIDER,
-  baseUrl: 'https://chatgpt.com/backend-api',
-  reasoning: true,
-  input: ['text', 'image'],
-  // ChatGPT OAuth usage is read from the server; no authoritative token-price schedule is available here.
-  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-  contextWindow: 272_000,
-  maxTokens: 128_000,
-  thinkingLevelMap: { off: null, minimal: null, xhigh: 'xhigh', max: 'max' },
-  compat: {
-    supportsOpenAIGrammarTools: true,
-    supportsAdditionalTools: true,
-    supportsToolSearch: true,
-    supportsMidConvoSystemMessages: true,
-    supportsMidConvoEffort: true,
-  },
+const GPT56_COMPAT: CodexModelCompat = Object.freeze({
+  supportsStrictMode: true,
+  supportsOpenAIGrammarTools: true,
+  supportsAdditionalTools: true,
+  supportsToolSearch: true,
+  supportsMidConvoSystemMessages: true,
+  supportsMidConvoEffort: false,
+  supportsMaxOutputTokens: true,
+})
+
+const GPT6_COMPAT: CodexModelCompat = Object.freeze({
+  ...GPT56_COMPAT,
+  supportsMidConvoEffort: true,
+})
+
+function spec(
+  id: string,
+  name: string,
+  contextWindow: number,
+  thinkingLevelMap: Readonly<Partial<Record<OpenAICodexReasoningEffort, string | null>>>,
+  compat: CodexModelCompat,
+): CodexModelSpec {
+  return Object.freeze({
+    id,
+    name,
+    provider: OPENAI_CODEX_PROVIDER,
+    baseUrl: DEFAULT_CODEX_BASE_URL,
+    reasoning: true,
+    input: ['text', 'image'] as const,
+    contextWindow,
+    maxTokens: 128_000,
+    thinkingLevelMap,
+    compat,
+  })
 }
 
-/** Preserve native Astra metadata with calibrated effort choices, or add the fallback. */
-export function withOpenAICodexAstra(
-  provider: Provider<'openai-codex-responses'>,
-): Provider<'openai-codex-responses'> {
-  const baseline = provider.getModels()
-  const models = baseline.some(model => model.id === OPENAI_CODEX_ASTRA_MODEL_ID)
-    ? baseline.map(model => model.id === OPENAI_CODEX_ASTRA_MODEL_ID
-      ? { ...model, thinkingLevelMap: { ...model.thinkingLevelMap, ...OPENAI_CODEX_ASTRA_MODEL.thinkingLevelMap } }
-      : model)
-    : [OPENAI_CODEX_ASTRA_MODEL, ...baseline]
-  return { ...provider, getModels: () => models }
-}
+const BASE_MODELS: readonly CodexModelSpec[] = Object.freeze(sortOpenAICodexModels([
+  spec('gpt-6.2-astra', 'GPT-6.2-Astra', 272_000, GPT6_THINKING_MAP, GPT6_COMPAT),
+  spec('gpt-6.2-sol', 'GPT-6.2-Sol', 500_000, GPT6_THINKING_MAP, GPT6_COMPAT),
+  spec('gpt-6.1-sol', 'GPT-6.1-Sol', 500_000, GPT6_THINKING_MAP, GPT6_COMPAT),
+  spec('gpt-6.1-terra', 'GPT-6.1 Terra', 500_000, GPT6_THINKING_MAP, GPT6_COMPAT),
+  spec('gpt-6-astra', 'GPT-6-Astra', 272_000, GPT6_THINKING_MAP, GPT6_COMPAT),
+  spec('gpt-6-sol', 'GPT-6-Sol', 272_000, GPT6_THINKING_MAP, GPT6_COMPAT),
+  spec('gpt-6-luna', 'GPT-6-Luna', 272_000, GPT6_THINKING_MAP, GPT6_COMPAT),
+  spec('gpt-5.6-sol', 'GPT-5.6 Sol', 272_000, GPT56_THINKING_MAP, GPT56_COMPAT),
+  spec('gpt-5.6-terra', 'GPT-5.6 Terra', 272_000, GPT56_THINKING_MAP, GPT56_COMPAT),
+  spec('gpt-5.6-luna', 'GPT-5.6 Luna', 272_000, GPT56_THINKING_MAP, GPT56_COMPAT),
+]))
 
-/**
- * Fill missing entries and calibrate only a known stale bundled Sol61 default.
- * Unmarked/provider metadata wins, even when its value happens to be 272000.
- * The bundled-static marker belongs only at the pinned pi-ai factory boundary;
- * it is not appropriate for an authenticated remote catalog.
- */
-export function withOpenAICodexModels(
-  provider: Provider<'openai-codex-responses'>,
-  source: 'provider' | 'bundled-static' = 'provider',
-): Provider<'openai-codex-responses'> {
-  const baseline = withOpenAICodexAstra(provider)
-  const models = [...baseline.getModels()]
-  for (const [id, name] of [['gpt-6.2-sol', 'GPT-6.2-Sol'], ['gpt-6.2-astra', 'GPT-6.2-Astra'], ['gpt-6.1-sol', 'GPT-6.1-Sol'], ['gpt-6-sol', 'GPT-6-Sol'], ['gpt-6-luna', 'GPT-6-Luna'], ['gpt-6.1-terra', 'GPT-6.1 Terra']] as const) {
-    const index = models.findIndex(model => model.id === id)
-    // Ultra is Codex client orchestration, not a pi-ai thinking level.
-    const thinkingLevelMap = { off: null, minimal: null, xhigh: 'xhigh', max: 'max' } as const
-    if (index === -1) models.push({ ...OPENAI_CODEX_ASTRA_MODEL, id, name, thinkingLevelMap,
-      ...(id === 'gpt-6.1-sol' ? { contextWindow: SOL61_CONTEXT_WINDOW } : {}),
-      ...(id === 'gpt-6.2-sol' ? { contextWindow: SOL62_CONTEXT_WINDOW } : {}),
-      // The Terra-specific model-contract source pins this Codex default.
-      ...(id === 'gpt-6.1-terra' ? { contextWindow: TERRA61_CONTEXT_WINDOW } : {}),
-    })
-    else {
-      const model = models[index]!
-      models[index] = { ...model,
-        ...(source === 'bundled-static' && id === 'gpt-6.1-sol' && model.contextWindow === 272_000
-          ? { contextWindow: SOL61_CONTEXT_WINDOW } : {}),
-        thinkingLevelMap: { ...model.thinkingLevelMap, ...thinkingLevelMap },
-      }
-    }
-  }
-  const ordered = sortOpenAICodexModels(models)
-  return { ...baseline, getModels: () => ordered }
-}
-
-/** Return a detached copy of the effective Codex model catalog. */
-export function openAICodexModelCatalog(): readonly OpenAICodexModelCatalogEntry[] {
-  return withOpenAICodexModels(openaiCodexProvider(), 'bundled-static').getModels().map(model => ({
-    id: model.id, name: model.name, contextWindow: model.contextWindow,
-    ...openAICodexContextLimit(model.id, model.contextWindow),
+/** Return a detached list of native Codex model specs ordered strongest-to-lightest. */
+export function codexBaselineModels(): CodexModelSpec[] {
+  return BASE_MODELS.map(model => ({
+    ...model,
+    input: [...model.input],
+    ...(model.thinkingLevelMap === undefined ? {} : { thinkingLevelMap: { ...model.thinkingLevelMap } }),
+    ...(model.compat === undefined ? {} : { compat: { ...model.compat } }),
   }))
 }
 
-/** SSE avoids leaving a one-shot Headless process alive through a cached WebSocket. */
-export const OPENAI_CODEX_TRANSPORT = 'sse' as const
+/** Merge calibrated Codex defaults onto a baseline model list without overwriting native metadata. */
+export function withOpenAICodexModels(
+  models: readonly CodexModelSpec[],
+): CodexModelSpec[] {
+  const byId = new Map<string, CodexModelSpec>()
+  for (const model of models) byId.set(model.id, model)
+  for (const builtin of BASE_MODELS) {
+    const existing = byId.get(builtin.id)
+    if (existing === undefined) {
+      byId.set(builtin.id, { ...builtin, input: [...builtin.input] })
+    } else if (builtin.compat?.supportsMidConvoEffort === true) {
+      byId.set(builtin.id, {
+        ...existing,
+        thinkingLevelMap: { ...existing.thinkingLevelMap, off: null, minimal: null, xhigh: 'xhigh', max: 'max' },
+      })
+    }
+  }
+  return sortOpenAICodexModels([...byId.values()])
+}
+
+/** Return a detached copy of the effective Codex model catalog with context ceilings. */
+export function openAICodexModelCatalog(models: readonly CodexModelSpec[] = BASE_MODELS): readonly OpenAICodexModelCatalogEntry[] {
+  return models.map(model => ({
+    id: model.id,
+    name: model.name,
+    contextWindow: model.contextWindow,
+    ...openAICodexContextLimit(model.id, model.contextWindow),
+  }))
+}

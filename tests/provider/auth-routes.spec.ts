@@ -1,4 +1,4 @@
-import type { AuthInteraction } from '@earendil-works/pi-ai'
+import type { AuthInteraction } from '../../src/platform/auth/types.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'

@@ -1,7 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex'
-import { assertOpenAICodexContextWindowOverrides, openAICodexModelCatalog, withOpenAICodexContextWindowOverrides, withOpenAICodexModels } from '../../src/features/provider/adapter.ts'
-import { decodeOpenAICodexModelCatalog, isValidOpenAICodexContextBudget, openAICodexContextLimit, openAICodexContextLimitSource, OPENAI_CODEX_SOL61_CONTEXT_LIMIT_SOURCE, OPENAI_CODEX_TERRA61_CONTEXT_LIMIT_SOURCE, OPENAI_CODEX_GPT62_CONTEXT_LIMIT_SOURCE, OPENAI_CODEX_CONTEXT_LIMIT_SOURCE } from '../../src/shared/models.ts'
+import {
+  assertOpenAICodexContextWindowOverrides,
+  codexBaselineModels,
+  openAICodexModelCatalog,
+  withOpenAICodexContextWindowOverrides,
+  withOpenAICodexModels,
+} from '../../src/features/provider/adapter.ts'
+import {
+  decodeOpenAICodexModelCatalog,
+  isValidOpenAICodexContextBudget,
+  openAICodexContextLimit,
+  openAICodexContextLimitSource,
+  OPENAI_CODEX_CONTEXT_LIMIT_SOURCE,
+  OPENAI_CODEX_GPT62_CONTEXT_LIMIT_SOURCE,
+  OPENAI_CODEX_SOL61_CONTEXT_LIMIT_SOURCE,
+  OPENAI_CODEX_TERRA61_CONTEXT_LIMIT_SOURCE,
+} from '../../src/shared/models.ts'
 
 describe('model-specific configuration ceilings', () => {
   it('keeps model-specific policy links pinned without changing old provenance', () => {
@@ -16,6 +30,7 @@ describe('model-specific configuration ceilings', () => {
       expect(openAICodexContextLimitSource(id)).toBe(OPENAI_CODEX_CONTEXT_LIMIT_SOURCE)
     }
   })
+
   it.each([
     ['gpt-6.2-sol', 500_000, 872_000],
     ['gpt-6.2-astra', 272_000, 872_000],
@@ -44,20 +59,19 @@ describe('model-specific configuration ceilings', () => {
 
   it('keeps the calibrated fallback separate from explicit or native budgets', () => {
     const id = 'gpt-6.1-sol'
-    const provider = openaiCodexProvider()
-    const fallback = withOpenAICodexModels({ ...provider, getModels: () => provider.getModels().filter(model => model.id !== id) })
-    const original = fallback.getModels().find(model => model.id === id)!
+    const fallback = withOpenAICodexModels(codexBaselineModels().filter(model => model.id !== id))
+    const original = fallback.find(model => model.id === id)!
     expect(original).toMatchObject({ contextWindow: 500_000, maxTokens: 128_000 })
     const overridden = withOpenAICodexContextWindowOverrides(fallback, { [id]: 450_000 })
-    expect(overridden.getModels().find(model => model.id === id)).toMatchObject({ contextWindow: 450_000, maxTokens: 128_000 })
-    expect(withOpenAICodexContextWindowOverrides(fallback, {}).getModels().find(model => model.id === id)).toBe(original)
+    expect(overridden.find(model => model.id === id)).toMatchObject({ contextWindow: 450_000, maxTokens: 128_000 })
+    expect(withOpenAICodexContextWindowOverrides(fallback, {}).find(model => model.id === id)).toBe(original)
     expect(original.contextWindow).toBe(500_000)
-    for (const model of fallback.getModels().filter(model => model.id !== id)) {
-      expect(overridden.getModels().find(entry => entry.id === model.id)).toBe(model)
+    for (const model of fallback.filter(model => model.id !== id)) {
+      expect(overridden.find(entry => entry.id === model.id)).toBe(model)
     }
     const native = { ...original, name: 'Native provider metadata', contextWindow: 600_000, maxTokens: 96_000 }
-    const calibrated = withOpenAICodexModels({ ...provider, getModels: () => [native] })
-    expect(calibrated.getModels().find(model => model.id === id)).toMatchObject(native)
+    const calibrated = withOpenAICodexModels([native])
+    expect(calibrated.find(model => model.id === id)).toMatchObject(native)
     expect(native.contextWindow).toBe(600_000)
   })
 
@@ -69,7 +83,7 @@ describe('model-specific configuration ceilings', () => {
   })
 
   it('rejects provider overrides above the ceiling even without Host settings', () => {
-    expect(() => withOpenAICodexContextWindowOverrides(openaiCodexProvider(), { 'gpt-5.6-sol': 872_001 })).toThrow('integer from 1 to 872000')
+    expect(() => withOpenAICodexContextWindowOverrides(codexBaselineModels(), { 'gpt-5.6-sol': 872_001 })).toThrow('integer from 1 to 872000')
   })
 
   it('round-trips detached catalog defaults and refuses incomplete or invalid wire limits', () => {
