@@ -1,0 +1,39 @@
+# Changelog
+
+## 0.2.5 (2026-12-12)
+
+- **新增 `gpt-6.3-astra` 模型与 `Persistent` 持久推理档位**：
+  - 在内置 Codex 模型目录与上下文上限溯源表加入 `gpt-6.3-astra`（默认上下文 `272K`、可调上限 `872K`、最大输出 `128K`），对齐上游 `openai/codex` `models.json`（`eddf6d54f2`），按能力由强到弱自动排在目录首位。
+  - 仅为 `gpt-6.3-astra` 暴露 `low / medium / high / xhigh / max / persistent`（`Persistent`）推理档位；协议层按官方 Codex Responses 规范自动将 `persistent` 映射为 `reasoning.effort = "disabled"`（普通对话与原生上下文压缩均生效），旧模型显式指定 `persistent` 将在发送前返回 `UNSUPPORTED_REASONING_EFFORT`。
+
+## 0.2.4 (2026-12-09)
+
+- **自研原生 Codex Responses V2 WebSocket 适配器（零 `pi-ai` 运行时依赖）**：
+  - 彻底移除 `@earendil-works/pi-ai` 与 `@deepseek-ai/dsh-llm-pi-ai` 运行时依赖，由本插件直接实现 DSH `LlmAdapter`、Responses V2 序列化、加密推理块回放（兼容旧版 `pi-ai` v2 会话记录）与原生上下文压缩。
+  - 新增 `transport` 配置（默认 `auto`）：启用会话级持久 WebSocket 连接池与 `previous_response_id` 增量续传，显著降低多轮首字延迟；WebSocket 建连或传输受阻时自动回退 HTTP SSE（支持显式设为 `websocket` 或 `sse`），插件卸载或 Headless 结束时立即释放连接与定时器无挂起。
+
+## 0.2.3 (2026-11-29)
+
+- **移除主界面更新浮层**：
+  - 移除挂在 `shell.overlay` 的右上角更新横幅，避免遮挡主窗口或与桌面端标题栏重叠；保留「设置」页内的版本状态与更新提示。
+
+## 0.2.2 (2026-11-29)
+
+- **CLI 登录后自动刷新认证状态**：
+  - 在终端执行 `dsh-codex-connect login` 后自动刷新已打开页面的登录与账户状态，无需重启 DSH。
+- **安装文档与发布流程加固**：
+  - 更新 [INSTALL.md](INSTALL.md) 离线安装与升级指引，并加固 GitHub Actions 发布校验流程。
+
+## 0.2.1 (2026-11-28)
+
+- **GPT Image 生图路由与桌面端更新检测修复**：
+  - 移除无效的 Flare / Sunburst 切换选项，默认发送与官方 Codex 一致的 `gpt-image-2`（实测订阅端统一路由至 `GPT-Image-2.6 Sunburst`），保留可选自定义 `imageModelHint` 输入框。
+  - 修复 Electron 桌面端运行时下的 DSH 宿主版本检测与打包后插件根目录解析问题。
+  - 补充插件市场截图与 `screenshots.json`，并配置 GitHub Actions OIDC npm 自动发布工作流。
+
+## 0.2.0 (2026-11-25)
+
+- **独立精简重构分支首发（适配 DSH `0.2.2-rc.1`–`0.2.2-rc.5`）**：
+  - 独立为 `@shuind/dsh-codex-connect`，按 `shared / platform / features / client` 分层重构代码库并接入架构、源码与打包门禁。
+  - 移除独立代理子系统、Ultrafast、preflight watchdog、旧版兼容矩阵、`view_image` 与独立配额工具；精简设置页 UI，新增按能力由强到弱排序的「已启用 / 未启用」模型分组与联网搜索准确率参考（BrowseComp / FACTS Search V2）。
+  - 支持保存与切换多个 ChatGPT 账号（含多个 Team 账号）、实时 5h / 7d 额度展示、静默更新检查（仅针对适配当前 DSH 的新版本提示）以及改进从原版 `dsh-codex-connect` 迁移的提示。

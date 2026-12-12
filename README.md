@@ -65,6 +65,7 @@ dsh plugin --profile web add @shuind/dsh-codex-connect
 
 ## 更多说明
 
+- 更新日志：[CHANGELOG.md](CHANGELOG.md)
 - 安装、升级与离线部署：[INSTALL.md](INSTALL.md)
 - 配置项、远程授权与故障排查：[docs/reference.zh.md](docs/reference.zh.md) / [docs/reference.md](docs/reference.md)
 - 架构与边界设计：[docs/design.zh.md](docs/design.zh.md) / [docs/design.md](docs/design.md)
