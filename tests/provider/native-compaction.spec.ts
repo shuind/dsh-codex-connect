@@ -289,6 +289,23 @@ describe('native compaction request routing', () => {
     },
   )
 
+  it('translates gpt-6.3-astra persistent effort to disabled on the native compaction wire', async () => {
+    const ctx = await fixture()
+    let wire: Record<string, unknown> | undefined
+    vi.stubGlobal('fetch', vi.fn(async (_input: unknown, init?: RequestInit) => {
+      if (init === undefined) throw new Error('missing request init')
+      wire = requestJson(init)
+      return nativeResponse()
+    }))
+    const result = await collect(ctx, {
+      purpose: 'compaction', reasoningEffort: ReasoningEffortId('persistent'), sessionId: 'gpt63-native-session' as never,
+      messages: [createUserMessage({ content: [{ type: 'text', text: 'Preserve this request.' }], source: { kind: 'user' } }), compactionInstruction()],
+    }, false, 'gpt-6.3-astra')
+    expect(result.finish).toEqual({ kind: 'stop' })
+    expect(wire).toMatchObject({ model: 'gpt-6.3-astra', reasoning: { effort: 'disabled' } })
+    expect((wire?.input as unknown[]).at(-1)).toEqual({ type: 'compaction_trigger' })
+  })
+
   it.each([false, true])('uses V2 for verified DSH compaction on the %s prepared path', async prepared => {
     const ctx = await fixture()
     const wires: Record<string, unknown>[] = []

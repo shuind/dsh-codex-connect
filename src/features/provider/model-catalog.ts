@@ -32,6 +32,12 @@ const GPT6_THINKING_MAP: Readonly<Partial<Record<OpenAICodexReasoningEffort, str
   max: 'max',
 })
 
+// Official Codex translates local "persistent" to wire effort "disabled" on GPT-6.3 Astra.
+const GPT63_ASTRA_THINKING_MAP: Readonly<Partial<Record<OpenAICodexReasoningEffort, string | null>>> = Object.freeze({
+  ...GPT6_THINKING_MAP,
+  persistent: 'disabled',
+})
+
 const GPT56_COMPAT: CodexModelCompat = Object.freeze({
   supportsStrictMode: true,
   supportsOpenAIGrammarTools: true,
@@ -69,6 +75,7 @@ function spec(
 }
 
 const BASE_MODELS: readonly CodexModelSpec[] = Object.freeze(sortOpenAICodexModels([
+  spec('gpt-6.3-astra', 'GPT-6.3-Astra', 272_000, GPT63_ASTRA_THINKING_MAP, GPT6_COMPAT),
   spec('gpt-6.2-astra', 'GPT-6.2-Astra', 272_000, GPT6_THINKING_MAP, GPT6_COMPAT),
   spec('gpt-6.2-sol', 'GPT-6.2-Sol', 500_000, GPT6_THINKING_MAP, GPT6_COMPAT),
   spec('gpt-6.1-sol', 'GPT-6.1-Sol', 500_000, GPT6_THINKING_MAP, GPT6_COMPAT),
@@ -102,9 +109,17 @@ export function withOpenAICodexModels(
     if (existing === undefined) {
       byId.set(builtin.id, { ...builtin, input: [...builtin.input] })
     } else if (builtin.compat?.supportsMidConvoEffort === true) {
+      const persistent = builtin.thinkingLevelMap?.persistent
       byId.set(builtin.id, {
         ...existing,
-        thinkingLevelMap: { ...existing.thinkingLevelMap, off: null, minimal: null, xhigh: 'xhigh', max: 'max' },
+        thinkingLevelMap: {
+          ...existing.thinkingLevelMap,
+          off: null,
+          minimal: null,
+          xhigh: 'xhigh',
+          max: 'max',
+          ...(persistent === undefined ? {} : { persistent }),
+        },
       })
     }
   }

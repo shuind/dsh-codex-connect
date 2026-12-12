@@ -134,12 +134,13 @@ export function resolveCodexReasoningEffort(
 export function supportedCodexEfforts(model: CodexModelSpec): readonly OpenAICodexReasoningEffort[] {
   if (!model.reasoning) return []
   const map = model.thinkingLevelMap
-  const candidates: readonly OpenAICodexReasoningEffort[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+  const candidates: readonly OpenAICodexReasoningEffort[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'persistent']
   return candidates.filter(level => {
     if (level === 'off') return map?.off !== null && map?.off !== undefined
     if (level === 'minimal') return map?.minimal !== null && map?.minimal !== undefined
     if (level === 'xhigh') return map?.xhigh !== null && map?.xhigh !== undefined
     if (level === 'max') return map?.max !== null && map?.max !== undefined
+    if (level === 'persistent') return map?.persistent !== null && map?.persistent !== undefined
     return map?.[level] !== null
   })
 }

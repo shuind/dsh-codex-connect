@@ -6,7 +6,7 @@
 
 > **互斥说明**：本包与原版 `dsh-codex-connect` 注册同一个 `openai-codex` 模型提供方（`id: llm-openai-codex`），**不能同时安装**。
 
-当前版本 `0.2.4` 适配 **DeepSeek Harness `0.2.2-rc.1`–`0.2.2-rc.5`**（`engines.dsh: >=0.2.2-rc.1 <=0.2.2-rc.5`，已在 `0.2.2-rc.5` 上完整验证）。
+当前版本 `0.2.5` 适配 **DeepSeek Harness `0.2.2-rc.1`–`0.2.2-rc.5`**（`engines.dsh: >=0.2.2-rc.1 <=0.2.2-rc.5`，已在 `0.2.2-rc.5` 上完整验证）。
 
 ## 安装
 
@@ -43,7 +43,7 @@ dsh plugin --profile web add @shuind/dsh-codex-connect
   - 支持保存最多 16 个 ChatGPT 账号并手动切换当前账号；账号变更只作用于后续新请求，不影响进行中的回合。
   - 在设置页与输入框右侧实时展示 `5h` / `7d` 额度窗口及重置时间。
 - **模型列表与本地上下文预算**：
-  - 内置最新 Codex 模型目录（含 `gpt-6.2-astra`、`gpt-6.2-sol`、`gpt-6.1-sol` 等），按能力由强到弱排列，分为「已启用 / 未启用」两组，可随时控制模型选择器可见性。
+  - 内置最新 Codex 模型目录（含 `gpt-6.3-astra`、`gpt-6.2-astra`、`gpt-6.2-sol`、`gpt-6.1-sol` 等；`gpt-6.3-astra` 支持 `Persistent` 持久推理档位，协议层自动按官方规范映射为 `effort: "disabled"`），按能力由强到弱排列，分为「已启用 / 未启用」两组，可随时控制模型选择器可见性。
   - 支持按单个模型调整客户端上下文预算（隐藏模型仍保留其配置）。
 - **会话速度切换（Standard / Fast）**：
   - 输入框右侧可直接切换当前 Codex 对话的速度档位。

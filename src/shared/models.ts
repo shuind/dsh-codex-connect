@@ -8,7 +8,7 @@ export const OPENAI_CODEX_FAST_MODE_PATH = '/plugins/dsh-openai-codex/fast-mode'
 export const OPENAI_CODEX_SPEED_MODE_PATH = '/plugins/dsh-openai-codex/speed-mode'
 
 /** Optional profile reasoning policy; model support remains owned by the Host adapter. */
-export const OPENAI_CODEX_REASONING_EFFORTS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+export const OPENAI_CODEX_REASONING_EFFORTS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'persistent'] as const
 
 /** Reasoning levels accepted by the native Codex adapter. */
 export type OpenAICodexReasoningEffort = typeof OPENAI_CODEX_REASONING_EFFORTS[number]
@@ -32,7 +32,7 @@ export function parseOpenAICodexTransportMode(value: unknown): OpenAICodexTransp
 export function parseOpenAICodexReasoningEffort(value: unknown): OpenAICodexReasoningEffort | null | undefined {
   if (value === undefined || value === null) return value
   if (typeof value !== 'string' || !OPENAI_CODEX_REASONING_EFFORTS.some(effort => effort === value)) {
-    throw new TypeError('OpenAI Codex reasoningEffort must be off, minimal, low, medium, high, xhigh, max, null or omitted')
+    throw new TypeError('OpenAI Codex reasoningEffort must be off, minimal, low, medium, high, xhigh, max, persistent, null or omitted')
   }
   return value as OpenAICodexReasoningEffort
 }
@@ -92,15 +92,18 @@ export const OPENAI_CODEX_CONTEXT_LIMIT_SOURCE = 'https://github.com/openai/code
 export const OPENAI_CODEX_SOL61_CONTEXT_LIMIT_SOURCE = 'https://github.com/openai/codex/blob/d63a9b8344cfe58bc78bbe319b560378fc8756ef/codex-rs/models-manager/models.json'
 export const OPENAI_CODEX_TERRA61_CONTEXT_LIMIT_SOURCE = 'https://github.com/openai/codex/blob/e8e6a922c0008bc08bacc69dd2ce9b6c3c12944c/codex-rs/models-manager/models.json'
 export const OPENAI_CODEX_GPT62_CONTEXT_LIMIT_SOURCE = 'https://github.com/openai/codex/blob/6c0cee502d215e5df2dd9a303cf2e252229c9e12/codex-rs/models-manager/models.json'
+export const OPENAI_CODEX_GPT63_CONTEXT_LIMIT_SOURCE = 'https://github.com/openai/codex/blob/eddf6d54f2ba8a7599ceab8b80fbfef077a5dcb6/codex-rs/models-manager/models.json'
 
 /** Preserve historical provenance for existing models. */
 export function openAICodexContextLimitSource(id: string): string {
+  if (id === 'gpt-6.3-astra') return OPENAI_CODEX_GPT63_CONTEXT_LIMIT_SOURCE
   if (id === 'gpt-6.2-astra' || id === 'gpt-6.2-sol') return OPENAI_CODEX_GPT62_CONTEXT_LIMIT_SOURCE
   if (id === 'gpt-6.1-terra') return OPENAI_CODEX_TERRA61_CONTEXT_LIMIT_SOURCE
   return id === 'gpt-6.1-sol' ? OPENAI_CODEX_SOL61_CONTEXT_LIMIT_SOURCE : OPENAI_CODEX_CONTEXT_LIMIT_SOURCE
 }
 
 const CONFIGURATION_LIMITS: Readonly<Record<string, number>> = Object.freeze({
+  'gpt-6.3-astra': 872_000,
   'gpt-6.2-astra': 872_000,
   'gpt-6.2-sol': 872_000,
   'gpt-6.1-sol': 872_000,

@@ -42,7 +42,7 @@ describe('Native OpenAI Codex adapter', () => {
       thinkingLevelMap: { off: null, minimal: null, xhigh: 'xhigh', max: 'max' },
     }])
     expect(native.thinkingLevelMap).toEqual({ minimal: 'minimal' })
-    const calibratedIds = new Set([OPENAI_CODEX_ASTRA_MODEL_ID, 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-terra'])
+    const calibratedIds = new Set([OPENAI_CODEX_ASTRA_MODEL_ID, 'gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-terra'])
     for (const old of baseline.filter(model => !calibratedIds.has(model.id))) {
       expect(result.find(model => model.id === old.id)).toBe(old)
     }
@@ -133,6 +133,11 @@ describe('Native OpenAI Codex adapter', () => {
       await expect(adapter.resolveModel(OPENAI_CODEX_PROVIDER, model.id)).resolves.toMatchObject({ id: model.id })
       await expect(adapter.prepareCall(OPENAI_CODEX_PROVIDER, model.id)).resolves.toMatchObject({ model: { id: model.id } })
     }
+    const astra63 = await adapter.resolveModel(OPENAI_CODEX_PROVIDER, 'gpt-6.3-astra')
+    expect(astra63.reasoning?.efforts.map(effort => effort.id)).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'persistent'])
+    expect(astra63.reasoning?.efforts.find(effort => effort.id === 'persistent')?.name).toBe('Persistent')
+    const sol62 = await adapter.resolveModel(OPENAI_CODEX_PROVIDER, 'gpt-6.2-sol')
+    expect(sol62.reasoning?.efforts.map(effort => effort.id)).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
   })
 })
 

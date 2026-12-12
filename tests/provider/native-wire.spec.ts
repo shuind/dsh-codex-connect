@@ -505,4 +505,31 @@ describe('GPT-6.2 wire invariants & legacy pi-ai v2 replay compatibility', () =>
       },
     ])
   })
+
+  it('maps gpt-6.3-astra persistent reasoning effort to wire effort disabled and rejects it on older models', async () => {
+    const astra63 = codexBaselineModels().find(entry => entry.id === 'gpt-6.3-astra')!
+    const sol62 = codexBaselineModels().find(entry => entry.id === 'gpt-6.2-sol')!
+
+    const payload = await buildCodexWirePayload({
+      model: astra63,
+      reasoningEffort: 'persistent',
+      request: {
+        provider: OPENAI_CODEX_PROVIDER,
+        model: astra63.id,
+        messages: [createUserMessage({ content: [{ type: 'text', text: 'persist' }], source: { kind: 'user' } })],
+      },
+    })
+    expect(payload.model).toBe('gpt-6.3-astra')
+    expect(payload.reasoning).toEqual({ effort: 'disabled', summary: 'auto' })
+
+    await expect(buildCodexWirePayload({
+      model: sol62,
+      reasoningEffort: 'persistent',
+      request: {
+        provider: OPENAI_CODEX_PROVIDER,
+        model: sol62.id,
+        messages: [createUserMessage({ content: [{ type: 'text', text: 'persist' }], source: { kind: 'user' } })],
+      },
+    })).rejects.toMatchObject({ code: 'UNSUPPORTED_REASONING_EFFORT' })
+  })
 })
