@@ -32,24 +32,7 @@ export interface ResolvedAssistantReplay {
 
 /** Replace unpaired UTF-16 surrogates so JSON serialization never produces invalid Unicode. */
 export function sanitizeSurrogates(text: string): string {
-  let result = ''
-  for (let i = 0; i < text.length; i += 1) {
-    const code = text.charCodeAt(i)
-    if (code >= 0xd800 && code <= 0xdbff) {
-      const next = i + 1 < text.length ? text.charCodeAt(i + 1) : 0
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        result += text.slice(i, i + 2)
-        i += 1
-      } else {
-        result += '\ufffd'
-      }
-    } else if (code >= 0xdc00 && code <= 0xdfff) {
-      result += '\ufffd'
-    } else {
-      result += text[i]!
-    }
-  }
-  return result
+  return text.toWellFormed()
 }
 
 function shortHash(value: string): string {

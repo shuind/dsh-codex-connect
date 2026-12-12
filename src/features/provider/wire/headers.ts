@@ -423,17 +423,38 @@ function stripInputAndBudget(body: import('./types.ts').CodexWirePayload): Recor
   return rest
 }
 
+// Unlike structural JSON equality, keep wire key order significant (notably for
+// in-history tool schemas). Avoid serializing the entire prefix, including images.
+function sameWireValue(left: unknown, right: unknown): boolean {
+  if (left === right) return true
+  if (Array.isArray(left)) {
+    if (!Array.isArray(right) || left.length !== right.length) return false
+    for (let i = 0; i < left.length; i += 1) {
+      if (!sameWireValue(left[i], right[i])) return false
+    }
+    return true
+  }
+  if (!isJsonRecord(left) || !isJsonRecord(right)) return false
+  if (typeof left['toJSON'] === 'function' || typeof right['toJSON'] === 'function') return false
+  const keys = Object.keys(left)
+  const otherKeys = Object.keys(right)
+  return keys.length === otherKeys.length
+    && keys.every((key, index) => key === otherKeys[index] && sameWireValue(left[key], right[key]))
+}
+
 /** Compute the incremental delta input array when a turn strictly appends to the prior response. */
 export function computeCodexDeltaInput(
   fullBody: import('./types.ts').CodexWirePayload,
   lastRequestBody: import('./types.ts').CodexWirePayload,
   lastResponseItems: readonly unknown[],
 ): unknown[] | undefined {
-  if (JSON.stringify(stripInputAndBudget(fullBody)) !== JSON.stringify(stripInputAndBudget(lastRequestBody))) {
-    return undefined
+  const previous = lastRequestBody.input
+  const prefixLength = previous.length + lastResponseItems.length
+  if (fullBody.input.length < prefixLength) return undefined
+  if (!sameWireValue(stripInputAndBudget(fullBody), stripInputAndBudget(lastRequestBody))) return undefined
+  for (let i = 0; i < prefixLength; i += 1) {
+    const expected = i < previous.length ? previous[i] : lastResponseItems[i - previous.length]
+    if (!sameWireValue(fullBody.input[i], expected)) return undefined
   }
-  const baseline = [...lastRequestBody.input, ...lastResponseItems]
-  if (fullBody.input.length < baseline.length) return undefined
-  if (JSON.stringify(fullBody.input.slice(0, baseline.length)) !== JSON.stringify(baseline)) return undefined
-  return fullBody.input.slice(baseline.length)
+  return fullBody.input.slice(prefixLength)
 }

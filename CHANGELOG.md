@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.6 (2026-12-12)
+
+- **修复 SSE 模式下 `custom_tool_call`（`apply_patch`）被误判为空响应的问题**：
+  - 在原生事件翻译器中完整支持 `custom_tool_call`、`response.custom_tool_call_input.delta` 与 `response.custom_tool_call_input.done`，将原始语法补丁流式封装为合法的 `{"input":"..."}` 参数并校验最终输入一致性。
+- **长会话本地请求构建与增量续传性能优化**：
+  - `computeCodexDeltaInput` 改用保序结构递归比较 `sameWireValue()` 判定前缀一致，不再在每轮 WebSocket 续传前对完整历史与图片执行 `JSON.stringify`。
+  - `sanitizeSurrogates` 改用原生 `String.prototype.toWellFormed()`，消除长文本逐字符拼接开销。
+
 ## 0.2.5 (2026-12-12)
 
 - **新增 `gpt-6.3-astra` 模型与 `Persistent` 持久推理档位**：

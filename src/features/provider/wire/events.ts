@@ -45,7 +45,9 @@ interface ToolCallSlot {
   readonly itemId?: string
   readonly name: string
   readonly namespace?: string
+  readonly customPatch: boolean
   argumentsText: string
+  patchInput?: string
   finished: boolean
 }
 
@@ -153,7 +155,9 @@ export async function* translateCodexEvents(
       }
       return { slot, start: { type: 'block-start', index: blockIndex, blockType: 'text' } }
     }
-    if (itemType === 'function_call') {
+    // Harness can replace the apply_patch function with a raw grammar tool on SSE.
+    const customPatch = itemType === 'custom_tool_call' && item['name'] === 'apply_patch'
+    if (itemType === 'function_call' || customPatch) {
       const blockIndex = nextBlockIndex
       nextBlockIndex += 1
       const callId = typeof item['call_id'] === 'string' && item['call_id'].length > 0
@@ -172,7 +176,9 @@ export async function* translateCodexEvents(
         ...(itemId === undefined ? {} : { itemId }),
         name,
         ...(namespace === undefined ? {} : { namespace }),
-        argumentsText: initialArgs,
+        customPatch,
+        argumentsText: customPatch ? '' : initialArgs,
+        ...(customPatch && typeof item['input'] === 'string' ? { patchInput: item['input'] } : {}),
         finished: false,
       }
       slotsByOutputIndex.set(outputIndex, slot)
@@ -236,27 +242,33 @@ export async function* translateCodexEvents(
       continue
     }
 
-    if (type === 'response.function_call_arguments.delta') {
+    const isPatchDelta = type === 'response.custom_tool_call_input.delta'
+    if (type === 'response.function_call_arguments.delta' || isPatchDelta) {
       const outputIndex = typeof event['output_index'] === 'number' ? event['output_index'] : -1
       const delta = typeof event['delta'] === 'string' ? event['delta'] : ''
       const slot = slotsByOutputIndex.get(outputIndex)
-      if (slot?.kind === 'tool-call' && delta.length > 0) {
+      if (slot?.kind === 'tool-call' && slot.customPatch === isPatchDelta && delta.length > 0) {
+        // Present raw patch fragments as one streamed JSON { input } argument.
+        const prefix = slot.argumentsText.length === 0 ? '{"input":"' : ''
         slot.argumentsText += delta
         yield {
           type: 'tool-call-delta',
           index: slot.blockIndex,
           id: slot.id,
           ...(slot.name.length > 0 ? { name: slot.name } : {}),
-          argumentsDelta: delta,
+          argumentsDelta: slot.customPatch ? prefix + JSON.stringify(delta).slice(1, -1) : delta,
         }
       }
       continue
     }
 
-    if (type === 'response.function_call_arguments.done') {
+    if (type === 'response.function_call_arguments.done' || type === 'response.custom_tool_call_input.done') {
       const outputIndex = typeof event['output_index'] === 'number' ? event['output_index'] : -1
       const slot = slotsByOutputIndex.get(outputIndex)
-      if (slot?.kind === 'tool-call' && typeof event['arguments'] === 'string') {
+      if (slot?.kind !== 'tool-call') continue
+      if (slot.customPatch && typeof event['input'] === 'string') {
+        slot.patchInput = event['input']
+      } else if (!slot.customPatch && typeof event['arguments'] === 'string') {
         slot.argumentsText = event['arguments']
       }
       continue
@@ -317,14 +329,28 @@ export async function* translateCodexEvents(
         }
         yield { type: 'block-end', index: slot.blockIndex, block: { type: 'text', text: finalText } }
         slotsByOutputIndex.delete(outputIndex)
-      } else if (slot.kind === 'tool-call' && item['type'] === 'function_call') {
-        if (typeof item['arguments'] === 'string' && item['arguments'].length > 0) {
+      } else if (slot.kind === 'tool-call' && item['type'] === (slot.customPatch ? 'custom_tool_call' : 'function_call')) {
+        if (!slot.customPatch && typeof item['arguments'] === 'string' && item['arguments'].length > 0) {
           slot.argumentsText = item['arguments']
         }
         slot.finished = true
         const namespace = typeof item['namespace'] === 'string' ? item['namespace'] : slot.namespace
         replayBlocks[slot.blockIndex] = { type: 'tool-call', ...(namespace === undefined ? {} : { namespace }) }
-        const finalArgs = validateJsonObjectArgs(slot.name, slot.argumentsText)
+        let finalArgs: string
+        if (slot.customPatch) {
+          const streamed = slot.argumentsText
+          const input = typeof item['input'] === 'string' && item['input'].length > 0 ? item['input'] : slot.patchInput || streamed
+          if (!input.startsWith(streamed)) {
+            throw new LlmError('Tool call "apply_patch": final input differs from streamed input', 'MALFORMED_RESPONSE')
+          }
+          finalArgs = JSON.stringify({ input })
+          yield {
+            type: 'tool-call-delta', index: slot.blockIndex, id: slot.id, name: slot.name,
+            argumentsDelta: streamed.length === 0 ? finalArgs : JSON.stringify(input.slice(streamed.length)).slice(1) + '}',
+          }
+        } else {
+          finalArgs = validateJsonObjectArgs(slot.name, slot.argumentsText)
+        }
         const wireItemId = slot.itemId !== undefined && slot.itemId.startsWith('fc_') ? slot.itemId : undefined
         wireItemsByBlockIndex[slot.blockIndex] = {
           type: 'function_call',

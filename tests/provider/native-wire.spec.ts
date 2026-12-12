@@ -13,7 +13,8 @@ import {
   codexBaselineModels,
   createOpenAICodexAdapter,
 } from '../../src/features/provider/adapter.ts'
-import { OPENAI_BETA_RESPONSES_WEBSOCKETS } from '../../src/features/provider/wire/headers.ts'
+import { computeCodexDeltaInput, OPENAI_BETA_RESPONSES_WEBSOCKETS } from '../../src/features/provider/wire/headers.ts'
+import { sanitizeSurrogates } from '../../src/features/provider/wire/replay.ts'
 import { buildCodexWirePayload } from '../../src/features/provider/wire/request.ts'
 import type { CodexWebSocketLike } from '../../src/features/provider/wire/types.ts'
 import { OPENAI_CODEX_PROVIDER, type OpenAICodexCredentialStore } from '../../src/platform/auth/store.ts'
@@ -110,6 +111,34 @@ function sseResponse(events: Record<string, unknown>[]): Response {
 }
 
 describe('Native Codex WebSocket pool & continuation', () => {
+  it('preserves valid Unicode and replaces only unpaired UTF-16 surrogates during replay', () => {
+    const valid = 'hello \u4e16\u754c \ud83d\ude80'
+    expect(sanitizeSurrogates(valid)).toBe(valid)
+    expect(sanitizeSurrogates(`\ud800${valid}\udc00\udfff\ud800`)).toBe(`\ufffd${valid}\ufffd\ufffd\ufffd`)
+  })
+
+  it('accepts only an ordered, unchanged input and response prefix for delta continuation', async () => {
+    const model = codexBaselineModels()[0]!
+    const previous = await buildCodexWirePayload({
+      model,
+      request: {
+        provider: model.provider,
+        model: model.id,
+        messages: [createUserMessage({ content: [{ type: 'text', text: 'first' }], source: { kind: 'user' } })],
+      },
+    })
+    const response = { type: 'reasoning', summary: [{ text: 'summary' }], encrypted_content: 'opaque' }
+    const tail = { role: 'user', content: 'next' }
+    const next = { ...previous, input: structuredClone([...previous.input, response, tail]), max_output_tokens: 99 }
+    expect(computeCodexDeltaInput(next, previous, [response])).toEqual([tail])
+    expect(computeCodexDeltaInput(previous, previous, [response])).toBeUndefined()
+    expect(computeCodexDeltaInput({ ...next, service_tier: 'priority' }, previous, [response])).toBeUndefined()
+    expect(computeCodexDeltaInput(next, previous, [{ ...response, summary: [{ text: 'edited' }] }])).toBeUndefined()
+    const reordered = { summary: response.summary, type: response.type, encrypted_content: 'opaque' }
+    expect(computeCodexDeltaInput(next, previous, [reordered])).toBeUndefined()
+    expect(computeCodexDeltaInput({ ...next, input: [tail, response, tail] }, previous, [response])).toBeUndefined()
+  })
+
   it('reuses one WebSocket across turns with previous_response_id delta continuation, disjoint usage, and instant dispose', async () => {
     const sockets: MockWebSocket[] = []
     let turn = 0
@@ -365,6 +394,64 @@ describe('Native Codex WebSocket pool & continuation', () => {
     expect(fetchBodies).toHaveLength(2)
     expect(adapter.getWebSocketStats('sess-fallback')?.sseFallbacks).toBe(1)
     adapter.dispose()
+  })
+
+  it.each(['deltas', 'input.done', 'item.done', 'all events'])('assembles one Harness grammar patch over SSE from %s', async mode => {
+    const patch = '*** Begin Patch\n*** Add File: a.txt\n+"hello"\\\u4e16\u754c\n*** End Patch'
+    const item = { type: 'custom_tool_call', id: 'ct_1', call_id: 'call_1', name: 'apply_patch' }
+    const events: Record<string, unknown>[] = []
+    if (mode !== 'item.done') {
+      events.push({ type: 'response.output_item.added', output_index: 0, item: { ...item, input: '' } })
+      for (const delta of [patch.slice(0, 20), patch.slice(20, mode === 'input.done' ? -5 : undefined)]) {
+        events.push({ type: 'response.custom_tool_call_input.delta', output_index: 0, delta })
+      }
+      if (mode === 'input.done' || mode === 'all events') {
+        events.push({ type: 'response.custom_tool_call_input.done', output_index: 0, input: patch })
+      }
+    }
+    const finalItem = mode === 'item.done' || mode === 'all events' ? { ...item, input: patch } : item
+    events.push(
+      { type: 'response.output_item.done', output_index: 0, item: finalItem },
+      { type: 'response.completed', response: { id: 'resp_patch', status: 'completed' } },
+    )
+    const adapter = createOpenAICodexAdapter(fakeCredentialStore(), () => undefined, {
+      resolveTransport: () => 'sse',
+      fetchImpl: async () => sseResponse(events),
+    })
+    try {
+      const { chunks, assembler } = await collectStream(adapter.stream({
+        provider: OPENAI_CODEX_PROVIDER,
+        model: 'gpt-6.2-sol',
+        messages: [],
+        tools: [{ name: 'apply_patch', description: 'patch', parameters: { type: 'object' } }],
+      }))
+      expect(assembler.finish).toEqual({ kind: 'tool-calls' })
+      expect(assembler.blocks()).toEqual([{
+        type: 'tool-call', id: 'call_1|ct_1', name: 'apply_patch', arguments: JSON.stringify({ input: patch }),
+      }])
+      const streamed = chunks.flatMap(chunk => chunk.type === 'tool-call-delta' ? [chunk.argumentsDelta] : []).join('')
+      expect(JSON.parse(streamed)).toEqual({ input: patch })
+    } finally {
+      adapter.dispose()
+    }
+  })
+
+  it('rejects a final grammar patch that contradicts its streamed input', async () => {
+    const item = { type: 'custom_tool_call', call_id: 'call_1', name: 'apply_patch' }
+    const adapter = createOpenAICodexAdapter(fakeCredentialStore(), () => undefined, {
+      resolveTransport: () => 'sse',
+      fetchImpl: async () => sseResponse([
+        { type: 'response.output_item.added', output_index: 0, item },
+        { type: 'response.custom_tool_call_input.delta', output_index: 0, delta: 'first' },
+        { type: 'response.output_item.done', output_index: 0, item: { ...item, input: 'different' } },
+      ]),
+    })
+    try {
+      const stream = adapter.stream({ provider: OPENAI_CODEX_PROVIDER, model: 'gpt-6.2-sol', messages: [] })
+      await expect(collectStream(stream)).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' })
+    } finally {
+      adapter.dispose()
+    }
   })
 
   it('retries pre-output server_overloaded errors cleanly but NEVER retries after partial output chunks', async () => {
