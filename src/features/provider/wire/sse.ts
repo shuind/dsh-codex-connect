@@ -2,6 +2,7 @@
 
 import { zstdCompressSync } from 'node:zlib'
 import type { OpenAICodexBackendRequests } from '../../../platform/http/backend-request.ts'
+import { createOpenAICodexProxiedFetch } from '../../../platform/http/proxy-transport.ts'
 import { buildCodexSseHeaders, headersToRecord, parseCodexHttpError, resolveCodexHttpUrl } from './headers.ts'
 import { CodexWireError, isJsonRecord, type CodexModelSpec, type CodexRequestCredentials, type CodexWireHooks, type CodexWirePayload } from './types.ts'
 
@@ -126,7 +127,7 @@ export async function* streamCodexSseEvents(options: CodexSseStreamOptions): Asy
   const { body, compressed } = maybeCompressJson(json)
   if (compressed) headers.set('content-encoding', 'zstd')
 
-  const baseFetch = options.fetchImpl ?? globalThis.fetch
+  const baseFetch = options.fetchImpl ?? createOpenAICodexProxiedFetch()
   const fetchFn = options.backendRequests === undefined
     ? baseFetch
     : options.backendRequests.wrapFetch({

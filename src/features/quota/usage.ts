@@ -21,6 +21,7 @@ import type { OpenAICodexCredentialStore } from '../../platform/auth/store.ts'
 import { readOpenAICodexBoundedBody } from '../images/transport.ts'
 import { readRetryAfterMs } from '../../platform/http/backend-policy.ts'
 import { prepareOpenAICodexBackendHeaders } from '../../platform/http/backend-policy.ts'
+import { createOpenAICodexProxiedFetch } from '../../platform/http/proxy-transport.ts'
 
 /** Fixed endpoint used by the official Codex client for ChatGPT rate limits. */
 export const OPENAI_CODEX_USAGE_URL = 'https://chatgpt.com/backend-api/wham/usage'
@@ -222,7 +223,7 @@ export async function readOpenAICodexRateLimits(
 export async function readOpenAICodexUsageResponse(
   auth: { access: string; accountId: string },
   signal: AbortSignal,
-  requestFetch: typeof globalThis.fetch = globalThis.fetch,
+  requestFetch: typeof globalThis.fetch = createOpenAICodexProxiedFetch(),
 ): Promise<unknown> {
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(USAGE_REQUEST_TIMEOUT_MS)])
   deadline.throwIfAborted()

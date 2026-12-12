@@ -15,6 +15,7 @@ import {
   readRetryAfterMs,
   safeOpenAICodexRequestId,
 } from '../../../platform/http/backend-policy.ts'
+import { openOpenAICodexWebSocket } from '../../../platform/http/proxy-transport.ts'
 import { CodexWireError, isJsonRecord } from './types.ts'
 
 export const DEFAULT_CODEX_BASE_URL = 'https://chatgpt.com/backend-api'
@@ -402,20 +403,20 @@ export function formatWsCloseError(event: unknown, fallbackReason: string): Code
   })
 }
 
-/** Open one native global WebSocket with custom handshake headers (Node 24 Undici). */
+/** Open one native global WebSocket with custom handshake headers (Node 24 Undici), honoring env/OS proxies. */
 export function defaultCodexWebSocketFactory(
   url: string,
   headers: Record<string, string>,
-): import('./types.ts').CodexWebSocketLike {
+): Promise<import('./types.ts').CodexWebSocketLike> {
   const Ctor = globalThis.WebSocket as unknown as (new (target: string, init?: { headers?: Record<string, string> }) => import('./types.ts').CodexWebSocketLike) | undefined
   if (typeof Ctor !== 'function') {
-    throw new CodexWireError('WebSocket transport is unavailable in this runtime', {
+    return Promise.reject(new CodexWireError('WebSocket transport is unavailable in this runtime', {
       code: 'TRANSPORT',
       retryable: true,
       transportFailure: true,
-    })
+    }))
   }
-  return new Ctor(url, { headers })
+  return openOpenAICodexWebSocket(() => new Ctor(url, { headers }))
 }
 
 function stripInputAndBudget(body: import('./types.ts').CodexWirePayload): Record<string, unknown> {

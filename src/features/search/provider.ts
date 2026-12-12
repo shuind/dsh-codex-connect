@@ -16,6 +16,7 @@ import type { OpenAICodexCredentialStore } from '../../platform/auth/store.ts'
 import { OPENAI_CODEX_PROVIDER } from '../../platform/auth/store.ts'
 import type { OpenAICodexBackendRequests } from '../../platform/http/backend-request.ts'
 import { prepareOpenAICodexBackendHeaders } from '../../platform/http/backend-policy.ts'
+import { createOpenAICodexProxiedFetch } from '../../platform/http/proxy-transport.ts'
 import {
   DEFAULT_OPENAI_CODEX_SEARCH_CONTEXT_SIZE,
   DEFAULT_OPENAI_CODEX_SEARCH_MAX_OUTPUT_TOKENS,
@@ -290,7 +291,7 @@ export class OpenAICodexSearchProvider implements WebSearchProvider {
   private async executeSearch(
     request: WebSearchRequest,
     signal?: AbortSignal,
-    requestFetch: typeof globalThis.fetch = globalThis.fetch,
+    requestFetch: typeof globalThis.fetch = createOpenAICodexProxiedFetch(),
   ): Promise<WebSearchResult> {
     throwIfSearchAborted(signal)
     let auth

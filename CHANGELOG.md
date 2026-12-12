@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.7 (2026-12-12)
+
+- **自动跟随操作系统系统代理（免开 TUN、覆盖 HTTP / WebSocket / OAuth）**：
+  - 新增 `system-proxy` 探测与匹配层：优先读取 `HTTPS_PROXY / HTTP_PROXY / ALL_PROXY` 环境变量，未配置或仅为不支持的 `socks5://` 时自动读取 Windows 注册表（`Internet Settings`）与 macOS `scutil --proxy` 系统代理（支持单端口、分协议 `http=...;https=...`、IPv6 与 `<local>` / 通配符 / CIDR 绕过），15 秒短缓存无需重启生效，并强制绕过本机回环地址以保护 OAuth 回调与本地服务。
+  - 新增基于 `AsyncLocalStorage` + `undici` `ProxyAgent` 的作用域隔离调度器，统一覆盖 OAuth 登录/刷新、原生 Responses WebSocket 与 SSE、原生上下文压缩、配额、联网搜索、GPT Image、更新检查与独立 CLI；无代理（直连或 TUN 模式）时零全局修改，且完整兼容 `dsh-codex-harness` 的 SSE `apply_patch` 改写。
+
 ## 0.2.6 (2026-12-12)
 
 - **修复 SSE 模式下 `custom_tool_call`（`apply_patch`）被误判为空响应的问题**：

@@ -5,6 +5,7 @@ import type { GenerateOptions, ImageAttachmentAccessResolver } from '@deepseek-a
 import type { OpenAICodexReasoningEffort, OpenAICodexSpeedMode } from '../../shared/models.ts'
 import { prepareOpenAICodexBackendHeaders, readRetryAfterMs } from '../../platform/http/backend-policy.ts'
 import type { OpenAICodexBackendRequests } from '../../platform/http/backend-request.ts'
+import { createOpenAICodexProxiedFetch } from '../../platform/http/proxy-transport.ts'
 import { buildCodexSseHeaders } from '../provider/wire/headers.ts'
 import { buildCodexWirePayload, type CodexImageBudget } from '../provider/wire/request.ts'
 import type { CodexModelSpec, CodexRequestCredentials, CodexWireHooks } from '../provider/wire/types.ts'
@@ -102,7 +103,7 @@ export async function requestNativeCompaction(options: NativeCompactionRequestOp
     ...(request.sessionId === undefined ? {} : { sessionId: String(request.sessionId) }),
     modelId: model.id,
   })
-  const baseFetch = options.fetchImpl ?? globalThis.fetch
+  const baseFetch = options.fetchImpl ?? createOpenAICodexProxiedFetch()
   const fetchFn = options.backendRequests === undefined
     ? baseFetch
     : options.backendRequests.wrapFetch({ lane: 'model', responseFormat: 'sse', identity: 'plugin', fetch: baseFetch })

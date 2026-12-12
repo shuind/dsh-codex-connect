@@ -6,7 +6,7 @@
 
 > **互斥说明**：本包与原版 `dsh-codex-connect` 注册同一个 `openai-codex` 模型提供方（`id: llm-openai-codex`），**不能同时安装**。
 
-当前版本 `0.2.5` 适配 **DeepSeek Harness `0.2.2-rc.1`–`0.2.2-rc.5`**（`engines.dsh: >=0.2.2-rc.1 <=0.2.2-rc.5`，已在 `0.2.2-rc.5` 上完整验证）。
+当前版本 `0.2.7` 适配 **DeepSeek Harness `0.2.2-rc.1`–`0.2.2-rc.5`**（`engines.dsh: >=0.2.2-rc.1 <=0.2.2-rc.5`，已在 `0.2.2-rc.5` 上完整验证）。
 
 ## 安装
 
@@ -36,9 +36,10 @@ dsh plugin --profile web add @shuind/dsh-codex-connect
 
 ## 功能概览
 
-- **原生 Responses V2 WebSocket 长连接（零 `pi-ai` 依赖）**：
+- **原生 Responses V2 WebSocket 长连接与自动系统代理（零 `pi-ai` 依赖）**：
   - 使用自研原生 Codex `LlmAdapter` 彻底移除 `@earendil-works/pi-ai` 与 `@deepseek-ai/dsh-llm-pi-ai` 运行时依赖，安装体积与传递依赖大幅精简。
   - 默认 `transport: auto` 启用会话级 WebSocket 持久连接复用与 `previous_response_id` 增量续传，显著降低多轮首字延迟；连接受阻时自动回退 HTTP SSE（亦可在配置中显式指定 `websocket` / `sse`），并在插件卸载或 Headless 结束后即时释放连接无挂起。
+  - 自动遵循环境变量与系统代理（Windows 注册表 / macOS `scutil`），不开 TUN 也可直接完成 OAuth 登录、WebSocket 与全部 HTTP 请求（直连 / TUN 环境自动零开销跳过，本机回环始终直连）。
 - **多账号与实时配额**：
   - 支持保存最多 16 个 ChatGPT 账号并手动切换当前账号；账号变更只作用于后续新请求，不影响进行中的回合。
   - 在设置页与输入框右侧实时展示 `5h` / `7d` 额度窗口及重置时间。

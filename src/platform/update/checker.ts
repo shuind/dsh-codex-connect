@@ -17,6 +17,7 @@ import {
   satisfiesOpenAICodexDshRange,
 } from '../../shared/update.ts'
 import type { OpenAICodexUpdateResult } from '../../shared/update.ts'
+import { createOpenAICodexProxiedFetch } from '../http/proxy-transport.ts'
 
 export * from '../../shared/update.ts'
 
@@ -309,7 +310,7 @@ export async function checkForOpenAICodexUpdate(options: UpdateCheckOptions): Pr
   if (parseOpenAICodexVersion(currentVersion) === undefined) {
     return { status: 'unavailable', currentVersion, reason: 'invalid-current-version' }
   }
-  const fetchImpl = options.fetchImpl ?? fetch
+  const fetchImpl = options.fetchImpl ?? createOpenAICodexProxiedFetch()
   const timeoutMs = options.timeoutMs ?? OPENAI_CODEX_UPDATE_TIMEOUT_MS
   const npmResult = await lookupNpmLatest(fetchImpl, timeoutMs)
   let latestVersion: string

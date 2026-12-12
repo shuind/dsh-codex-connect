@@ -2,7 +2,7 @@
   "name": "@shuind/dsh-codex-connect",
   "displayName": "Codex Connect",
   "description": "ChatGPT OAuth and Codex models for DeepSeek Harness.",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "author": "shuind",
   "contributors": [
     "Frank Song (original dsh-codex-connect author)",
@@ -72,7 +72,8 @@
     "NOTICE"
   ],
   "dependencies": {
-    "@deepseek-ai/schemastery": "~3.19.0"
+    "@deepseek-ai/schemastery": "~3.19.0",
+    "undici": "^8.0.0"
   },
   "license": "Apache-2.0",
   "dsh": {

@@ -49,6 +49,7 @@ export default [
         '@deepseek-ai/dsh-settings',
         '@deepseek-ai/dsh-tools',
         '@deepseek-ai/dsh-web',
+        'undici',
       ],
     },
   },
@@ -61,7 +62,7 @@ export default [
     fixedExtension: false,
     dts: false,
     clean: false,
-    deps: { alwaysBundle: [/.*/u] },
+    deps: { alwaysBundle: [/^(?!undici(?:\/|$)).*/u], neverBundle: ['undici'] },
     define: {
       __CODEX_CONNECT_VERSION__: JSON.stringify(PACKAGE_VERSION),
     },

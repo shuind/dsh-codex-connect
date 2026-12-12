@@ -24,6 +24,7 @@ import {
 import type { OpenAICodexSettingsInput } from './shared/settings.ts'
 import { OpenAICodexCredentialStore, OPENAI_CODEX_PROVIDER } from './platform/auth/store.ts'
 import { OpenAICodexBackendRequests } from './platform/http/backend-request.ts'
+import { disposeOpenAICodexProxyTransport } from './platform/http/proxy-transport.ts'
 import { OPENAI_CODEX_TRUSTED_ORIGINS_FILENAME, OpenAICodexTrustedOriginsStore } from './platform/http/trusted-origins.ts'
 import { assertNoOpenAICodexProviderConflict } from './platform/runtime/doctor.ts'
 import { registerOpenAICodexUpdateRoutes } from './platform/update/routes.ts'
@@ -196,7 +197,10 @@ export function apply(ctx: Context, config: Config | VolatileConfig): void {
   assertOpenAICodexContextWindowOverrides(initial.contextWindowOverrides ?? undefined, catalog)
 
   const backendRequests = new OpenAICodexBackendRequests()
-  ctx.effect(() => () => backendRequests.dispose())
+  ctx.effect(() => () => {
+    backendRequests.dispose()
+    void disposeOpenAICodexProxyTransport()
+  })
 
   const credentials = new OpenAICodexCredentialStore()
   const imageAssets = new OpenAICodexImageAssetStore()

@@ -6,6 +6,7 @@
 import { openaiCodexOAuth, OpenAICodexRefreshRejectedError } from '../../../vendor/pi-ai-oauth/auth/oauth/openai-codex.js'
 import { OpenAICodexCredentialStore, openAICodexCredentialKey, OPENAI_CODEX_PROVIDER } from './store.ts'
 import type { AuthInteraction, CredentialStore, OAuthCredential } from './types.ts'
+import { withOpenAICodexProxy } from '../http/proxy-transport.ts'
 import { OpenAICodexRequestAuthError } from '../../shared/auth.ts'
 
 /** Refresh stored OAuth tokens slightly ahead of expiry so in-flight calls stay valid. */
@@ -46,11 +47,11 @@ export async function loginOpenAICodex(
   const signal = interaction.signal === undefined
     ? controller.signal
     : AbortSignal.any([interaction.signal, controller.signal])
-  const loginPromise = openaiCodexOAuth.login({
+  const loginPromise = withOpenAICodexProxy(() => openaiCodexOAuth.login({
     prompt: interaction.prompt,
     notify: interaction.notify,
     signal,
-  })
+  }))
   try {
     const credential = await loginPromise
     signal.throwIfAborted()
@@ -111,7 +112,7 @@ export async function readOpenAICodexRequestAuth(
         credential = await credentials.modify(OPENAI_CODEX_PROVIDER, async current => {
           if (!isUsableOAuth(current)) return undefined
           if (!needsRefresh(current)) return current
-          const refreshed = await openaiCodexOAuth.refresh(current, refreshSignal)
+          const refreshed = await withOpenAICodexProxy(() => openaiCodexOAuth.refresh(current, refreshSignal))
           return refreshed
         }, { signal: refreshSignal })
       } finally {

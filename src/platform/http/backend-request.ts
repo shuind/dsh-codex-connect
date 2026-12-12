@@ -7,6 +7,7 @@ import {
   type OpenAICodexBackendIdentity,
   type OpenAICodexBackendResponseMeta,
 } from './backend-policy.ts'
+import { createOpenAICodexProxiedFetch } from './proxy-transport.ts'
 
 export const OPENAI_CODEX_BACKEND_MAX_CONCURRENT_REQUESTS = 8
 export const OPENAI_CODEX_BACKEND_MAX_SERVER_COOLDOWN_MS = 15 * 60_000
@@ -214,7 +215,8 @@ export class OpenAICodexBackendRequests {
     await this.beforeAttempt?.()
     await this.beforeAuxiliaryAttempt?.()
     signal.throwIfAborted()
-    const response = await (options.fetch ?? globalThis.fetch)(input, { ...init, headers, signal })
+    const fetchFn = options.fetch ?? createOpenAICodexProxiedFetch()
+    const response = await fetchFn(input, { ...init, headers, signal })
     try {
       signal.throwIfAborted()
       const meta = openAICodexBackendResponseMeta(response, clientRequestId)

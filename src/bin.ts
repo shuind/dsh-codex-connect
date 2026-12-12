@@ -10,6 +10,7 @@ import { publicAuthError as safeMessage } from './shared/auth.ts'
 import { loginOpenAICodex, logoutOpenAICodex, openAICodexAuthStatus } from './platform/auth/oauth-client.ts'
 import { openAICodexAuthPath } from './platform/auth/store.ts'
 import { normalizeTrustedOrigin, OpenAICodexTrustedOriginsStore } from './platform/http/trusted-origins.ts'
+import { disposeOpenAICodexProxyTransport } from './platform/http/proxy-transport.ts'
 import { CODEX_CONNECT_VERSION, diagnoseOpenAICodex } from './platform/runtime/doctor.ts'
 
 type Action = 'doctor' | 'login' | 'logout' | 'status' | 'trust-origin' | 'trusted-origins' | 'untrust-origin'
@@ -229,6 +230,7 @@ export async function run(argv: readonly string[]): Promise<number> {
           })
         } finally {
           readline.close()
+          await disposeOpenAICodexProxyTransport()
         }
         process.stdout.write(`Codex Connect: signed in; credentials saved to ${openAICodexAuthPath()}\n`)
         return 0

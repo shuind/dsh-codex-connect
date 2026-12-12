@@ -10,6 +10,7 @@ import {
 import type { OpenAICodexCredentialStore } from '../../platform/auth/store.ts'
 import { OPENAI_CODEX_PROVIDER } from '../../platform/auth/store.ts'
 import type { OpenAICodexBackendRequests } from '../../platform/http/backend-request.ts'
+import { createOpenAICodexProxiedFetch } from '../../platform/http/proxy-transport.ts'
 import { prepareOpenAICodexBackendHeaders } from '../../platform/http/backend-policy.ts'
 import { readRetryAfterMs } from '../../platform/http/backend-policy.ts'
 import { DEFAULT_OPENAI_CODEX_IMAGE_MODEL_HINT, parseOpenAICodexImageModelHint } from '../../shared/settings.ts'
@@ -300,13 +301,13 @@ export class OpenAICodexTransport extends Service implements OpenAICodexTranspor
         throw new OpenAICodexTransportError(OPENAI_CODEX_TRANSPORT_ERROR_CODES.networkError)
       }
     }
-    return this.executeImageRequest(input, context, globalThis.fetch, images)
+    return this.executeImageRequest(input, context, createOpenAICodexProxiedFetch(), images)
   }
 
   private async executeImageRequest(
     input: ImageGenerationRequest,
     context: ImageRequestContext,
-    requestFetch: typeof globalThis.fetch = globalThis.fetch,
+    requestFetch: typeof globalThis.fetch = createOpenAICodexProxiedFetch(),
     images?: readonly InlineEditImage[],
   ): Promise<ImageGenerationResponse> {
     if (typeof input?.prompt !== 'string' || input.prompt.trim().length === 0
