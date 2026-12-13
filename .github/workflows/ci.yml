@@ -17,5 +17,5 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run check
+      - run: pnpm --config.minimum-release-age=0 install --frozen-lockfile
+      - run: pnpm --config.minimum-release-age=0 run check
