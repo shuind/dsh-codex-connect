@@ -184,7 +184,7 @@ describe('Codex Connect update checker', () => {
   })
 
   it('resolves the plugin root and installed DSH version from both source and bundled lib layouts', async () => {
-    expect(await readInstalledDshVersion()).toMatch(/^0\.2\.2-rc\.\d+$/u)
+    expect(await readInstalledDshVersion()).toMatch(/^0\.3\.0-rc\.\d+$/u)
 
     const root = await mkdtemp(join(tmpdir(), 'codex-connect-update-root-'))
     try {

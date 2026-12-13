@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import type {} from '@deepseek-ai/dsh-client-ui-settings-plugins/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { OpenAICodexSettings } from './OpenAICodexSettings.tsx'
 import type { OpenAICodexSettingsInjected } from './OpenAICodexSettings.tsx'
@@ -13,8 +13,8 @@ import { bodyStyle, CODEX_CONNECT_SETTINGS_CSS } from './styles.ts'
 /** Dependencies injected by the browser-plugin registration. */
 export type OpenAICodexPluginCardInjected = OpenAICodexSettingsInjected
 
-/** Props delivered by the Codex Connect Plugins settings tab. */
-export type OpenAICodexPluginCardProps = PropsRuntime<'settings.plugins.tab'> & OpenAICodexPluginCardInjected
+/** Props delivered by the Codex Connect Settings section. */
+export type OpenAICodexPluginCardProps = PropsRuntime<'settings.section'> & OpenAICodexPluginCardInjected
 
 /** Props delivered by the Plugin Manager bundle configuration slot. */
 export type OpenAICodexBundleConfigProps = PropsRuntime<'plugins.bundle.config'> & OpenAICodexPluginCardInjected

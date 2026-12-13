@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import type { ImageAttachmentLimits, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { executeSingleTool } from '../support/tool-exec-fixture.ts'
 import { imageGenerateTool, IMAGE_GENERATE_TOOL_NAME } from '../../src/features/images/tools/generate-tool.ts'
@@ -35,9 +37,11 @@ async function setup(options: {
 } = {}) {
   const ctx = new Context()
   context = ctx
+  await ctx.plugin(PersistedSessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   const saved: SaveImageAttachment[][] = []
   ctx.provide('attachments', {
     validateImage: options.validateImage ?? (async () => undefined),

@@ -14,16 +14,16 @@ describe('OpenAI Codex browser contribution', () => {
     expect(client).not.toContain("ctx.slots.inject('settings.models.provider-card'")
   })
 
-  it('registers a Plugin settings tab only while the Host serves Codex Connect settings', async () => {
+  it('registers a Settings section only while the Host serves Codex Connect settings', async () => {
     const client = await readFile(new URL('../../src/client/index.tsx', import.meta.url), 'utf8')
     expect(client).toContain('ctx.configForms.whileServed([OPENAI_CODEX_SETTINGS_NAMESPACE]')
-    expect(client).toContain("name: 'settings.plugins.tab'")
+    expect(client).toContain("name: 'settings.section'")
     expect(client).toContain("id: 'codex-connect'")
     expect(client).toContain('ctx.configForms.get<OpenAICodexSettingsConfig>(OPENAI_CODEX_SETTINGS_NAMESPACE)')
     expect(client).toContain('OPENAI_CODEX_SETTINGS_NAMESPACE')
     expect(client).not.toContain("namespace: 'web'")
     expect(client).not.toContain('settings.plugin.item')
-    expect(client).not.toContain("ctx.slots.inject('settings.section'")
+    expect(client).not.toContain("ctx.slots.inject('settings.plugins.tab'")
   })
 
   it('registers the weekly quota in the additive right-side Composer list slot', async () => {

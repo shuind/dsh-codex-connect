@@ -19,8 +19,9 @@ export function harnessHttpRejection(ctx: Context, request: IncomingMessage): Ha
   try {
     const connection = ctx.get('connection')
     if (connection !== undefined) {
-      const rejected = connection.requestRejection(request)
-      if (rejected === undefined) return undefined
+      const admission = connection.admit(request)
+      if ('peer' in admission && admission.peer !== undefined) return undefined
+      const rejected = 'rejection' in admission ? admission.rejection : undefined
       if (rejected === 401 || rejected === 403) {
         return { status: rejected, error: rejected === 401 ? 'DSH_BROWSER_AUTH_REQUIRED' : 'forbidden' }
       }

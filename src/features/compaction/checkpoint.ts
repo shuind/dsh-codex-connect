@@ -35,11 +35,17 @@ function isTextBlock(value: unknown): value is { type: 'text'; text: string } {
   return isRecord(value) && value['type'] === 'text' && typeof value['text'] === 'string'
 }
 
+const DSH_COMPACTION_INSTRUCTION_PREFIXES = [
+  'You are performing a CONTEXT CHECKPOINT COMPACTION.',
+  'You are now acting as a compaction engine for this AI coding assistant.',
+] as const
+
 function isCompactionInstructionMessage(message: RequestMessage | undefined): boolean {
   if (message === undefined || message.role !== 'user' || 'id' in message) return false
-  return message.content.length === 1
-    && isTextBlock(message.content[0])
-    && message.content[0].text.startsWith('You are now acting as a compaction engine for this AI coding assistant.')
+  if (message.content.length !== 1) return false
+  const block = message.content[0]
+  return isTextBlock(block)
+    && DSH_COMPACTION_INSTRUCTION_PREFIXES.some(prefix => block.text.startsWith(prefix))
 }
 
 function validateNativeItems(value: unknown): readonly unknown[] {

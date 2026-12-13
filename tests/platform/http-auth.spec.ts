@@ -10,16 +10,16 @@ function context(get: (name: string) => unknown): Context {
 
 describe('Harness admission for protected plugin HTTP routes', () => {
   it('requires the current Connection to admit the original request', () => {
-    const requestRejection = vi.fn(() => undefined)
-    const get = vi.fn(() => ({ requestRejection }))
+    const admit = vi.fn(() => ({ peer: {} }))
+    const get = vi.fn(() => ({ admit }))
     expect(harnessHttpRejection(context(get), request)).toBeUndefined()
     expect(get).toHaveBeenCalledWith('connection')
-    expect(requestRejection).toHaveBeenCalledExactlyOnceWith(request)
+    expect(admit).toHaveBeenCalledExactlyOnceWith(request)
   })
 
   it.each([401, 403] as const)('preserves a Host rejection %s', status => {
-    const requestRejection = vi.fn(() => status)
-    expect(harnessHttpRejection(context(() => ({ requestRejection })), request)).toEqual({
+    const admit = vi.fn(() => ({ rejection: status }))
+    expect(harnessHttpRejection(context(() => ({ admit })), request)).toEqual({
       status, error: status === 401 ? 'DSH_BROWSER_AUTH_REQUIRED' : 'forbidden',
     })
   })
@@ -30,9 +30,9 @@ describe('Harness admission for protected plugin HTTP routes', () => {
       const ctx = context(() => {
         if (failure === 'lookup-error') throw privateError
         if (failure === 'missing') return undefined
-        return { requestRejection() {
+        return { admit() {
           if (failure === 'validation-error') throw privateError
-          return 500
+          return { rejection: 500 }
         } }
       })
       expect(harnessHttpRejection(ctx, request)).toEqual({ status: 503, error: 'DSH_CONNECTION_UNAVAILABLE' })
@@ -40,14 +40,14 @@ describe('Harness admission for protected plugin HTTP routes', () => {
   )
 
   it('does not retain a removed or replaced authentication service', () => {
-    let connection: { requestRejection: () => 401 | undefined } | undefined = {
-      requestRejection: () => undefined,
+    let connection: { admit: () => { peer: object } | { rejection: 401 } } | undefined = {
+      admit: () => ({ peer: {} }),
     }
     const ctx = context(() => connection)
     expect(harnessHttpRejection(ctx, request)).toBeUndefined()
     connection = undefined
     expect(harnessHttpRejection(ctx, request)?.status).toBe(503)
-    connection = { requestRejection: () => 401 }
+    connection = { admit: () => ({ rejection: 401 }) }
     expect(harnessHttpRejection(ctx, request)?.status).toBe(401)
   })
 })

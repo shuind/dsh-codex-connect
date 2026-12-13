@@ -6,7 +6,7 @@
 
 > **互斥说明**：本包与原版 `dsh-codex-connect` 注册同一个 `openai-codex` 模型提供方（`id: llm-openai-codex`），**不能同时安装**。
 
-当前版本 `0.2.7` 适配 **DeepSeek Harness `0.2.2-rc.1`–`0.2.2-rc.5`**（`engines.dsh: >=0.2.2-rc.1 <=0.2.2-rc.5`，已在 `0.2.2-rc.5` 上完整验证）。
+当前版本 `0.2.8` 适配 **DeepSeek Harness `0.3.0-rc.1`**（`engines.dsh: >=0.3.0-rc.1 <=0.3.0-rc.1`，已在 `0.3.0-rc.1` 上完整验证）。
 
 ## 安装
 
@@ -24,7 +24,7 @@ dsh plugin --profile web add @shuind/dsh-codex-connect
 
 ### 授权登录
 
-1. 打开 **设置 → 模型 → Openai-Codex → 授权**（或 **设置 → 插件 → Codex Connect**），在浏览器中完成 ChatGPT 登录。
+1. 打开 **设置 → 模型 → Openai-Codex → 授权**（或 **设置 → Codex Connect**），在浏览器中完成 ChatGPT 登录。
 2. 远程浏览器无法直连 `localhost` 回调端口时，可展开页面中的回调 URL 表单粘贴完整跳转地址完成授权；也可以在主机终端运行 `dsh-codex-connect login`。
 3. OAuth 凭据独立保存在 `$DSH_HOME/.openai-codex-auth.json`，不会读写 `~/.codex/auth.json`；安装插件不会改动原有默认模型或搜索路由。
 

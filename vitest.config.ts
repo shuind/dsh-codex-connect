@@ -9,6 +9,11 @@ export default defineConfig({
   define: {
     __CODEX_CONNECT_VERSION__: JSON.stringify(packageVersion),
   },
+  resolve: {
+    alias: {
+      '@deepseek-ai/dsh-client-ui-primitives/client': '@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts',
+    },
+  },
   test: {
     include: ['tests/**/*.spec.{ts,tsx}'],
     testTimeout: 30_000,

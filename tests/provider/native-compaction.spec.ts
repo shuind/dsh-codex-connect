@@ -82,7 +82,7 @@ function nativeResponse(compaction = 'synthetic-encrypted-compaction'): Response
 function compactionInstruction(): RequestUserInput {
   return {
     role: 'user',
-    content: [{ type: 'text', text: 'You are now acting as a compaction engine for this AI coding assistant. Synthetic DSH compaction instruction.' }],
+    content: [{ type: 'text', text: 'You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.' }],
   }
 }
 
@@ -351,7 +351,7 @@ describe('native compaction request routing', () => {
     expect(result.message({ provider, model }).content).toEqual([{ type: 'text', text: 'fallback-summary' }])
     expect(wires).toHaveLength(2)
     expect((wires[0]!.input as unknown[]).at(-1)).toEqual({ type: 'compaction_trigger' })
-    expect(JSON.stringify(wires[1]!.input)).toContain('Synthetic DSH compaction instruction')
+    expect(JSON.stringify(wires[1]!.input)).toContain('CONTEXT CHECKPOINT COMPACTION')
     expect(wires[1]!.input).not.toContainEqual({ type: 'compaction_trigger' })
   })
 

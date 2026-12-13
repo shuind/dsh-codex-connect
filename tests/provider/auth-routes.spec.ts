@@ -187,7 +187,7 @@ describe('OpenAI Codex Web OAuth boundary', () => {
     const fixture = httpRouteTestContext()
     registerOpenAICodexAuthRoutes(fixture.ctx, store, emptyTrustedOrigins)
     const route = fixture.routes.get(`exact:${OPENAI_CODEX_AUTH_STATUS_PATH}`)!
-    fixture.requestRejection.mockReturnValueOnce(401)
+    fixture.admit.mockReturnValueOnce({ rejection: 401 })
     const denied = response()
     await route.handler(request({}), denied)
     expect(denied.observed.status).toBe(401)

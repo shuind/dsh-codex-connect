@@ -1,8 +1,10 @@
 import { expect, it } from 'vitest'
 import { ConversationSpeedRegistry, createConversationSpeedRegistry } from '../../src/features/provider/speed/conversation-speed.ts'
 import { httpRouteTestContext } from '../support/http-route-test-context.ts'
-import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
-import Sessions, { SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import Sessions, { Session as SessionClass } from '@deepseek-ai/dsh-session-store'
 import type { ConversationSpeedScope } from '../../src/features/provider/speed/conversation-speed.ts'
 
 const scope: ConversationSpeedScope = {
@@ -47,15 +49,22 @@ it('preserves an explicitly enabled Fast choice across model and account changes
 
 it('ignores a foreign Session incarnation with the same id and advances workspace on live model selection', async () => {
   const { ctx } = httpRouteTestContext()
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(Sessions)
-  const sessions = ctx.get('sessions') as unknown as Sessions
-  const session = sessions.create(SessionId('native-speed'))
+  const data = await ctx.sessionData.create(SessionId('native-speed'))
+  const session = ctx.sessions.prepare(data, { mode: 'create' })
+  await data.flush()
+  const leave = ctx.sessions.enter(session)
+  ctx.sessions.announce(session)
+  ctx.effect(() => () => { leave(); void data.close() })
   const registry = createConversationSpeedRegistry(ctx)
   const before = { ...scope, workspace: registry.workspaceFor(session.id) }
   const selected = choose(registry, 'fast', before, session.id)
 
-  const foreign = { id: session.id } as Session
+  const foreignData = await ctx.sessionData.create(SessionId('native-speed'))
+  const foreign = SessionClass.fromData(foreignData, { mode: 'create' })
   ctx.emit('session/event', foreign, { type: 'model/selection', seq: 1 } as SessionEvent)
+  await foreignData.close()
   expect(registry.workspaceFor(session.id)).toBe(before.workspace)
 
   session.append('model/selection', { provider: 'openai-codex', model: 'gpt-6.2-astra' })

@@ -1,6 +1,6 @@
 /** Explicit, nonpersistent Standard/Fast conversation speed control. */
 import { useEffect, useRef, useState } from 'react'
-import { Menu } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { OPENAI_CODEX_SPEED_MODE_PATH, readConversationSpeed } from '../../shared/models.ts'
 import type { ConversationSpeedState, OpenAICodexSpeedMode } from '../../shared/models.ts'
 import type { OpenAICodexSettingsKey } from '../locales/index.ts'

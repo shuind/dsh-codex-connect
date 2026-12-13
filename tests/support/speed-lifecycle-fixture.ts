@@ -1,6 +1,8 @@
 /** Real Host session/event feed and real plugin HTTP contracts, all synthetic. */
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import Sessions, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import Sessions from '@deepseek-ai/dsh-session-store'
 import { httpRouteTestContext } from './http-route-test-context.ts'
 import { createConversationSpeedRegistry } from '../../src/features/provider/speed/conversation-speed.ts'
 import { registerOpenAICodexAuthRoutes } from '../../src/features/auth/routes.ts'
@@ -10,8 +12,15 @@ import type { OpenAICodexTrustedOriginsStore } from '../../src/platform/http/tru
 
 export async function speedLifecycleFixture() {
   const f = httpRouteTestContext()
+  await f.ctx.plugin(PersistedSessionDataService)
   await f.ctx.plugin(Sessions)
-  const session = (f.ctx.get('sessions') as unknown as Sessions).create(SessionId('session'))
+  const sessions = f.ctx.get('sessions') as unknown as Sessions
+  const data = await f.ctx.sessionData.create(SessionId('session'))
+  const session = sessions.prepare(data, { mode: 'create' })
+  await data.flush()
+  const leave = sessions.enter(session)
+  sessions.announce(session)
+  f.ctx.effect(() => () => { leave(); void data.close() })
   const registry = createConversationSpeedRegistry(f.ctx)
   let accountId = 'synthetic-speed-a'
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')

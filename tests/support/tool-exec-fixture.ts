@@ -1,4 +1,4 @@
-/** Single-call adapter over DSH 0.2.2-rc.5 batch tool execution for unit tests. */
+/** Single-call adapter over DSH 0.3.0-rc.1 batch tool execution for unit tests. */
 
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'

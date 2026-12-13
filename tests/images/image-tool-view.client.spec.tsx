@@ -10,7 +10,7 @@ import { en } from '../../src/client/locales/index.ts'
 import type { OpenAICodexSettingsKey } from '../../src/client/locales/index.ts'
 import { IMAGE_RESULT_PREFIX, IMAGE_RECOVERY_RESULT_PREFIX } from '../../src/shared/images/presentation.ts'
 
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
+vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', () => ({
     IconCopyOutlineRegular: () => <svg aria-hidden="true" data-icon="copy" />,
     IconCheckOutlineRegular: () => <svg aria-hidden="true" data-icon="check" />,
     writeClipboard: async (value: string) => {

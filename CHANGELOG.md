@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.8 (2026-12-13)
+
+- **适配 DeepSeek Harness `0.3.0-rc.1`（Cordis `4.2.0` / Schemastery `3.20.0` / React `19.3.1`）**：
+  - 将宿主兼容范围更新为 `engines.dsh: >=0.3.0-rc.1 <=0.3.0-rc.1`（`engines.node: ^24.22.3 || >=26.13.1`），升级 `@deepseek-ai/dsh-*` 依赖并移除已下线的 `dsh-client-ui-settings-plugins` 与 `dsh-tool-executor-ptc`。
+  - 适配 `HostConnectionHandle.admit()`（替代 `requestRejection`）、`ImageRequestTarget`（`maxImageBytes` / `imageTargetBytes`）、DSH `0.3.0` 新上下文压缩指令前缀（`You are performing a CONTEXT CHECKPOINT COMPACTION.`，同时兼容旧前缀），以及 `settings.section` 槽位与 `@deepseek-ai/dsh-client-ui-primitives/client` 动态客户端导入规范。
+
 ## 0.2.7 (2026-12-12)
 
 - **自动跟随操作系统系统代理（免开 TUN、覆盖 HTTP / WebSocket / OAuth）**：

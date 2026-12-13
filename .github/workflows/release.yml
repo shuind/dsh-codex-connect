@@ -49,7 +49,7 @@ jobs:
           npm --version
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm --config.minimum-release-age=0 install --frozen-lockfile
 
       - name: Resolve version & validate tag
         id: meta

@@ -65,7 +65,11 @@ export function codexRequestImageTarget(
   ref: ImageAttachmentRef,
   budget: Pick<CodexImageBudget, 'maxPixels' | 'maxBytes'>,
 ): ImageRequestTarget {
-  return { ...requestImageDimensions(ref.width, ref.height, budget.maxPixels), maxBytes: budget.maxBytes }
+  return {
+    ...requestImageDimensions(ref.width, ref.height, budget.maxPixels),
+    maxImageBytes: budget.maxBytes,
+    imageTargetBytes: budget.maxBytes,
+  }
 }
 
 function flattenText(message: RequestMessage): string {

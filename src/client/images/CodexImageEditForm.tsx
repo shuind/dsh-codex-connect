@@ -7,7 +7,7 @@ import {
   IconCheckOutlineRegular,
   IconCopyOutlineRegular,
   writeClipboard,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ImageInputRef } from '../../shared/images/contract.ts'
 import type { ImagePresentationMeta } from '../../shared/images/presentation.ts'
 import type { OpenAICodexSettingsKey } from '../locales/index.ts'

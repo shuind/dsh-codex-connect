@@ -5,7 +5,6 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings-models/client'
-import type {} from '@deepseek-ai/dsh-client-ui-settings-plugins/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
@@ -73,8 +72,8 @@ export function apply(ctx: ClientContext): void {
       for (const off of disposers.splice(0).reverse()) off()
     }
     try {
-      disposers.push(ctx.slots.inject('settings.plugins.tab', () => ctx.slots.register({
-        name: 'settings.plugins.tab',
+      disposers.push(ctx.slots.inject('settings.section', () => ctx.slots.register({
+        name: 'settings.section',
         id: 'codex-connect',
         order: 40,
         locale: namespace,

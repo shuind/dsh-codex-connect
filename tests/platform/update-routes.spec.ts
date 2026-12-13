@@ -63,7 +63,7 @@ describe('Codex Connect update route', () => {
     await fixture.routes.get(`exact:${OPENAI_CODEX_UPDATE_PATH}`)!.handler(request(), res)
     expect(res.observed.status).toBe(200)
     expect(fetchImpl).toHaveBeenCalled()
-    expect(fixture.requestRejection).not.toHaveBeenCalled()
+    expect(fixture.admit).not.toHaveBeenCalled()
   })
 
   it('releases the update route on normal disposal and preserves unrelated routes', async () => {
