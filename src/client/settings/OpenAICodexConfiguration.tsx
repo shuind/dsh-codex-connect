@@ -1,6 +1,6 @@
 /** Staged optional-capability editor inside the OpenAI Codex plugin card. */
 
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useId, useState, useSyncExternalStore } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { OpenAICodexSettingsConfig } from '../../shared/settings.ts'
 import {
@@ -97,14 +97,19 @@ export function validContextEdits(
     })
 }
 
+interface StagedSettingsEdit {
+  readonly scope: ConfigForm<OpenAICodexSettingsConfig> | undefined
+  readonly baseline: OpenAICodexSettingsConfig
+  readonly draft: OpenAICodexSettingsConfig
+}
+
 /** Edit the Host-owned llm-openai-codex settings section with Save/Discard staging. */
 export function OpenAICodexConfiguration({ scope, t, activeModule, panelIdPrefix }: OpenAICodexConfigurationProps) {
   const subscribe = useCallback((listener: () => void) => scope?.subscribe(listener) ?? (() => undefined), [scope])
   const getSnapshot = useCallback(() => scope?.getSnapshot() ?? UNAVAILABLE_SNAPSHOT, [scope])
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
-  const [draft, setDraft] = useState<OpenAICodexSettingsConfig | undefined>(snapshot.value)
-  const [baseline, setBaseline] = useState<OpenAICodexSettingsConfig | undefined>(snapshot.value)
-  const scopeRef = useRef(scope)
+  const [trackedScope, setTrackedScope] = useState(scope)
+  const [staged, setStaged] = useState<StagedSettingsEdit | undefined>()
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState<'idle' | 'saved' | 'error'>('idle')
   const [modelCatalog, setModelCatalog] = useState<OpenAICodexModelCatalogEntry[] | undefined>()
@@ -114,17 +119,16 @@ export function OpenAICodexConfiguration({ scope, t, activeModule, panelIdPrefix
   const localPanelIdPrefix = useId()
   const [catalogAttempt, setCatalogAttempt] = useState(0)
 
-  const dirty = draft !== undefined && baseline !== undefined
-    && CONFIG_FIELDS.some(field => !sameField(field, baseline[field], draft[field]))
-
-  useEffect(() => {
-    if (scopeRef.current === scope) return
-    scopeRef.current = scope
-    const nextValue = scope?.getSnapshot().value
-    setBaseline(nextValue)
-    setDraft(nextValue)
+  if (trackedScope !== scope) {
+    setTrackedScope(scope)
+    setStaged(undefined)
     setFeedback('idle')
-  }, [scope])
+  }
+
+  const activeStaged = staged !== undefined && staged.scope === scope ? staged : undefined
+  const baseline = activeStaged?.baseline ?? snapshot.value
+  const draft = activeStaged?.draft ?? snapshot.value
+  const dirty = activeStaged !== undefined
 
   useEffect(() => {
     if (scope === undefined) return
@@ -150,13 +154,6 @@ export function OpenAICodexConfiguration({ scope, t, activeModule, panelIdPrefix
   }, [scope, catalogAttempt])
 
   useEffect(() => {
-    if (!dirty && !busy) {
-      setBaseline(snapshot.value)
-      setDraft(snapshot.value)
-    }
-  }, [busy, dirty, snapshot.revision, snapshot.value])
-
-  useEffect(() => {
     if (feedback !== 'saved') return
     const timer = window.setTimeout(() => { setFeedback('idle') }, 2500)
     return () => { window.clearTimeout(timer) }
@@ -166,14 +163,20 @@ export function OpenAICodexConfiguration({ scope, t, activeModule, panelIdPrefix
     field: Key,
     value: OpenAICodexSettingsConfig[Key],
   ): void => {
-    setDraft(current => current === undefined ? current : { ...current, [field]: value })
+    setStaged(current => {
+      const base = current !== undefined && current.scope === scope ? current.baseline : snapshot.value
+      const source = current !== undefined && current.scope === scope ? current.draft : base
+      if (base === undefined || source === undefined) return current
+      const nextDraft = { ...source, [field]: value }
+      return CONFIG_FIELDS.some(key => !sameField(key, base[key], nextDraft[key]))
+        ? { scope, baseline: base, draft: nextDraft }
+        : undefined
+    })
     setFeedback('idle')
   }
 
   const discard = (): void => {
-    const latest = scope?.getSnapshot().value
-    setBaseline(latest)
-    setDraft(latest)
+    setStaged(undefined)
     setFeedback('idle')
   }
 
@@ -185,6 +188,7 @@ export function OpenAICodexConfiguration({ scope, t, activeModule, panelIdPrefix
 
   const save = async (): Promise<void> => {
     if (scope === undefined || draft === undefined || !snapshot.writable || !valid) return
+    const savingScope = scope
     const desired: OpenAICodexSettingsConfig = {
       ...draft,
       searchModel: draft.searchModel.trim(),
@@ -192,7 +196,7 @@ export function OpenAICodexConfiguration({ scope, t, activeModule, panelIdPrefix
     setBusy(true)
     setFeedback('idle')
     try {
-      const current = scope.getSnapshot()
+      const current = savingScope.getSnapshot()
       const original = baseline
       if (!current.writable || current.status !== 'ready' || ('mode' in current && current.mode === 'memory') || current.value === undefined || original === undefined || current.revision === undefined) {
         throw new Error('Host settings are unavailable')
@@ -208,13 +212,12 @@ export function OpenAICodexConfiguration({ scope, t, activeModule, panelIdPrefix
           : desired[field]
         return value === undefined ? { op: 'unset', path: [field] } : { op: 'set', path: [field], value }
       })
-      if (ops.length > 0 && !await scope.mutate(ops, current.revision)) throw new Error('Host refused the configuration change')
-      const accepted = scope.getSnapshot().value
+      if (ops.length > 0 && !await savingScope.mutate(ops, current.revision)) throw new Error('Host refused the configuration change')
+      const accepted = savingScope.getSnapshot().value
       if (accepted === undefined || changed.some(field => !sameField(field, accepted[field], desired[field]))) {
         throw new Error('Host refused the configuration change')
       }
-      setBaseline(accepted)
-      setDraft(accepted)
+      setStaged(currentStaged => currentStaged?.scope === savingScope ? undefined : currentStaged)
       setFeedback('saved')
     } catch {
       setFeedback('error')

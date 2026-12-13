@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.2.9 (2026-12-13)
+## 0.2.10 (2026-12-13)
+
+- **包含 `0.2.9`（未发布到 npm）的 DSH `0.3.0-rc.1` HTTP 鉴权修复（补齐 `connection.authentication` 注入，解决账户状态与「重新登录」报 `503 DSH_CONNECTION_UNAVAILABLE`）**。
+- **修复 React 19 下设置页保存后立即编辑被旧 `useEffect` 覆盖的时序竞态**：
+  - 将 [OpenAICodexConfiguration.tsx](src/client/settings/OpenAICodexConfiguration.tsx) 改为显式暂存态（未修改时直接同步 `useSyncExternalStore` 快照，切 `scope` 同步重置），移除滞后的被动 `useEffect` 快照回写，并补充基于 `MutationObserver` 的回归测试。
+
+## 0.2.9 (2026-12-13, unpublished)
 
 - **修复 DSH `0.3.0-rc.1` 下账户状态读取与「重新登录」报 `DSH_CONNECTION_UNAVAILABLE` 的问题**：
   - 在宿主路由注册注入中补齐 Cordis `4.2.0` 子服务 `connection.authentication`（`ctx.inject(['webServer', 'connection', 'connection.authentication'], ...)`），解决调用 `HostConnectionService.admit()` 时因缺少子服务声明抛出 `cannot get property "connection.authentication" without inject` 导致的 503 鉴权失败，并补充真实 `WebServer + HostConnectionService` 环回回归测试。

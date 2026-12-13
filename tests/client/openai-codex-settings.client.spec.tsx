@@ -797,6 +797,33 @@ describe('unchanged Host-accepted context budgets', () => {
     await waitFor(() => { expect(mutate).toHaveBeenLastCalledWith([{ op: 'set', path: ['contextWindowOverrides'], value: { sol: null } }], 1) })
   })
 
+  it('preserves an edit dispatched immediately after save commits before passive effects flush', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(modelCatalogFixture([{ id: 'sol', name: 'Sol' }]))))
+    const { scope, mutate } = settingsScopeFixture(true, { ...DEFAULT_OPENAI_CODEX_SETTINGS, contextWindowOverrides: { sol: 400_000 } })
+    render(<OpenAICodexConfiguration scope={scope} t={t} />)
+    await screen.findByRole('checkbox', { name: /Sol/ })
+    fireEvent.click(screen.getByRole('button', { name: en.contextAdjust }))
+    fireEvent.change(screen.getByRole('spinbutton', { name: en.contextTokens }), { target: { value: '450000' } })
+    let resetDispatched = false
+    const observer = new MutationObserver(() => {
+      if (!resetDispatched && screen.queryByText(en.settingsSaved) !== null) {
+        resetDispatched = true
+        observer.disconnect()
+        fireEvent.click(screen.getByRole('button', { name: en.contextReset }))
+      }
+    })
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true })
+    try {
+      fireEvent.click(screen.getByRole('button', { name: en.save }))
+      await waitFor(() => { expect(resetDispatched).toBe(true) })
+    } finally {
+      observer.disconnect()
+    }
+    expect(screen.getByRole('spinbutton', { name: en.contextTokens })).toHaveProperty('value', '272000')
+    fireEvent.click(screen.getByRole('button', { name: en.save }))
+    await waitFor(() => { expect(mutate).toHaveBeenLastCalledWith([{ op: 'set', path: ['contextWindowOverrides'], value: { sol: null } }], 1) })
+  })
+
   it('rejects legacy memory snapshots even if a fixture advertises writable settings', async () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})))
     const { scope, mutate } = settingsScopeFixture(true, DEFAULT_OPENAI_CODEX_SETTINGS, 'memory')
