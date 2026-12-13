@@ -1,5 +1,7 @@
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import type { IncomingMessage } from 'node:http'
+import WebServer from '@deepseek-ai/dsh-host-webserver'
+import * as ClientConnection from '@deepseek-ai/dsh-client-connection'
 import { describe, expect, it, vi } from 'vitest'
 import { harnessHttpRejection } from '../../src/platform/http/request-guard.ts'
 
@@ -49,5 +51,43 @@ describe('Harness admission for protected plugin HTTP routes', () => {
     expect(harnessHttpRejection(ctx, request)?.status).toBe(503)
     connection = { admit: () => ({ rejection: 401 }) }
     expect(harnessHttpRejection(ctx, request)?.status).toBe(401)
+  })
+
+  it('admits real HTTP requests through HostConnectionService when connection.authentication is injected', async () => {
+    const ctx = new Context()
+    try {
+      await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
+      await ctx.plugin(ClientConnection, { trustedHosts: [] })
+      ctx.get('connection.authentication')!.register({
+        authenticate(req) {
+          const cookie = req.headers instanceof Headers ? req.headers.get('cookie') : req.headers['cookie']
+          return cookie === 'dsh-auth=ok' ? ctx.get('connection')!.browserPeer : undefined
+        },
+      })
+      ctx.inject(['webServer', 'connection', 'connection.authentication'], webCtx => {
+        webCtx.webServer.register({
+          kind: 'exact',
+          path: '/openai-codex/test-admit',
+          handler: (req, res) => {
+            const rejection = harnessHttpRejection(webCtx, req)
+            if (rejection !== undefined) {
+              res.writeHead(rejection.status, { 'content-type': 'application/json' })
+              res.end(JSON.stringify({ error: rejection.error }))
+              return
+            }
+            res.writeHead(200, { 'content-type': 'application/json' })
+            res.end(JSON.stringify({ ok: true }))
+          },
+        })
+      })
+      const origin = ctx.get('webServer')!.getOrigin()
+      const admitted = await fetch(`${origin}/openai-codex/test-admit`, { headers: { cookie: 'dsh-auth=ok' } })
+      expect(admitted.status).toBe(200)
+      expect(await admitted.json()).toEqual({ ok: true })
+      const unauthenticated = await fetch(`${origin}/openai-codex/test-admit`)
+      expect(unauthenticated.status).toBe(401)
+    } finally {
+      await ctx.fiber.dispose()
+    }
   })
 })

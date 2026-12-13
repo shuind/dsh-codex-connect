@@ -57,6 +57,7 @@ export function httpRouteTestContext(options: {
     }
   })
   if (options.admission !== 'missing') {
+    ctx.provide('connection.authentication', {} as unknown as Context['connection.authentication'])
     ctx.provide('connection', { admit } as unknown as Context['connection'])
   }
   if (options.sessions !== undefined) ctx.provide('sessions', options.sessions as Context['sessions'])

@@ -14,6 +14,7 @@ import type {} from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-web'
+import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-settings'
@@ -246,7 +247,7 @@ export function apply(ctx: Context, config: Config | VolatileConfig): void {
     registerOpenAICodexUpdateRoutes(webCtx, { currentVersion: CODEX_CONNECT_VERSION }, trustedOrigins)
     registerOpenAICodexModelCatalogRoute(webCtx, () => resolveOpenAICodexModelCatalog(adapter), trustedOrigins)
   })
-  ctx.inject(['webServer', 'connection'], webCtx => {
+  ctx.inject(['webServer', 'connection', 'connection.authentication'], webCtx => {
     registerOpenAICodexAuthRoutes(
       webCtx,
       credentials,

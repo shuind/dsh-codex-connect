@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.9 (2026-12-13)
+
+- **修复 DSH `0.3.0-rc.1` 下账户状态读取与「重新登录」报 `DSH_CONNECTION_UNAVAILABLE` 的问题**：
+  - 在宿主路由注册注入中补齐 Cordis `4.2.0` 子服务 `connection.authentication`（`ctx.inject(['webServer', 'connection', 'connection.authentication'], ...)`），解决调用 `HostConnectionService.admit()` 时因缺少子服务声明抛出 `cannot get property "connection.authentication" without inject` 导致的 503 鉴权失败，并补充真实 `WebServer + HostConnectionService` 环回回归测试。
+
 ## 0.2.8 (2026-12-13)
 
 - **适配 DeepSeek Harness `0.3.0-rc.1`（Cordis `4.2.0` / Schemastery `3.20.0` / React `19.3.1`）**：
