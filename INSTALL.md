@@ -2,7 +2,7 @@
 
 Install `@shuind/dsh-codex-connect` into one requested DeepSeek Harness (DSH) profile without changing its current default model, search route, global configuration, or OAuth state.
 
-Supported host range: **DeepSeek Harness `0.3.0-rc.1`** (`engines.dsh: >=0.3.0-rc.1 <=0.3.0-rc.1`), **Node.js `^24.22.3 || >=26.13.1`**.
+Supported host range: **DeepSeek Harness `0.3.0-rc.1`–`0.3.0-rc.2`** (`engines.dsh: >=0.3.0-rc.1 <=0.3.0-rc.2`), **Node.js `^24.22.3 || >=26.13.1`**.
 
 > **Mutual exclusion**: `@shuind/dsh-codex-connect` registers the same `openai-codex` provider (`id: llm-openai-codex`) as the unscoped upstream `dsh-codex-connect` and legacy `dsh-codex`. Do not install them side-by-side in the same profile.
 
@@ -16,7 +16,7 @@ Supported host range: **DeepSeek Harness `0.3.0-rc.1`** (`engines.dsh: >=0.3.0-r
 
 ## Web profile installation
 
-1. Check the installed DSH version first (`dsh --version`) and verify it is `0.3.0-rc.1`.
+1. Check the installed DSH version first (`dsh --version`) and verify it is within `0.3.0-rc.1`–`0.3.0-rc.2`.
 2. Install from npm into the requested profile (replace `web` if targeting another profile):
 
    ```sh

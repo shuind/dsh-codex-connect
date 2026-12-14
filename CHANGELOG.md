@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.11 (2026-12-14)
+
+- **适配 DeepSeek Harness `0.3.0-rc.2`（同时兼容 `0.3.0-rc.1`）**：
+  - 将宿主兼容范围扩展为 `engines.dsh: >=0.3.0-rc.1 <=0.3.0-rc.2`，全部 `@deepseek-ai/dsh-*` 开发依赖与锁文件升级至 `0.3.0-rc.2`，同步文档并补充 `0.3.0-rc.1`/`rc.2` 范围单测。
+
 ## 0.2.10 (2026-12-13)
 
 - **包含 `0.2.9`（未发布到 npm）的 DSH `0.3.0-rc.1` HTTP 鉴权修复（补齐 `connection.authentication` 注入，解决账户状态与「重新登录」报 `503 DSH_CONNECTION_UNAVAILABLE`）**。
