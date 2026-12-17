@@ -437,13 +437,13 @@ describe('OpenAI Codex Plugin configuration card', () => {
     expect(mutate).toHaveBeenCalledExactlyOnceWith([{ op: 'set', path: ['enableNativeCompaction'], value: true }], 0)
   })
 
-  it('omits speed, reasoning, and proxy cards from the settings panel and shows a collapsible search accuracy reference', async () => {
+  it('shows speed & reasoning controls, omits the proxy card, and shows a collapsible search accuracy reference', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json(modelCatalogFixture([{ id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol' }]))))
     const { scope, mutate } = settingsScopeFixture()
     render(<OpenAICodexConfiguration scope={scope} t={t} activeModule="capabilities" />)
-    expect(screen.queryByRole('combobox', { name: /Default reasoning effort/u })).toBeNull()
-    expect(screen.queryByRole('checkbox', { name: /Fast Mode for new conversations/u })).toBeNull()
-    expect(screen.queryByRole('checkbox', { name: /Fast Mode for new subagent conversations/u })).toBeNull()
+    expect(screen.getByRole('combobox', { name: /Default reasoning effort/u })).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: /Fast Mode for new conversations/u })).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: /Fast Mode for new subagent conversations/u })).toBeTruthy()
     expect(screen.queryByRole('group', { name: en.networkHeading })).toBeNull()
 
     const summary = screen.getByText(en.searchLeaderboardSummary)
@@ -893,6 +893,40 @@ describe('unchanged Host-accepted context budgets', () => {
     expect(document.querySelector('fieldset')?.disabled).toBe(true)
     expect(screen.queryByRole('button', { name: en.save })).toBeNull()
     expect(readonly.mutate).not.toHaveBeenCalled()
+  })
+
+  it('saves and resets default reasoning effort and new-session Fast Mode toggles while updating the badge', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => requestPath(input) === OPENAI_CODEX_MODEL_CATALOG_PATH
+      ? json(modelCatalogFixture([{ id: 'gpt-6.3-astra', name: 'GPT-6.3-Astra' }])) : json({ status: 'signed-out' })))
+    const { scope, mutate } = settingsScopeFixture(true, { ...DEFAULT_OPENAI_CODEX_SETTINGS, newSessionSpeedMode: 'standard' })
+    render(<OpenAICodexSettings t={t} configScope={scope} embedded />)
+    const capabilities = screen.getByRole('tab', { name: en.capabilitiesModule })
+    fireEvent.click(capabilities)
+
+    fireEvent.change(screen.getByLabelText(en.reasoningEffort), { target: { value: 'xhigh' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(en.enableNewSessionFastMode) }))
+    fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(en.enableNewSubagentFastMode) }))
+    fireEvent.click(screen.getByRole('button', { name: en.save }))
+    await screen.findByText(en.settingsSaved)
+    expect(mutate).toHaveBeenCalledWith([
+      { op: 'set', path: ['newSessionSpeedMode'], value: null },
+      { op: 'set', path: ['reasoningEffort'], value: 'xhigh' },
+      { op: 'set', path: ['enableNewSessionFastMode'], value: true },
+      { op: 'set', path: ['enableNewSubagentFastMode'], value: true },
+    ], 0)
+    await within(capabilities).findByText('2')
+
+    fireEvent.change(screen.getByLabelText(en.reasoningEffort), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(en.enableNewSessionFastMode) }))
+    fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(en.enableNewSubagentFastMode) }))
+    fireEvent.click(screen.getByRole('button', { name: en.save }))
+    await screen.findByText(en.settingsSaved)
+    expect(mutate).toHaveBeenLastCalledWith([
+      { op: 'set', path: ['reasoningEffort'], value: null },
+      { op: 'set', path: ['enableNewSessionFastMode'], value: false },
+      { op: 'set', path: ['enableNewSubagentFastMode'], value: false },
+    ], 1)
+    expect(within(capabilities).queryByText('2')).toBeNull()
   })
 })
 

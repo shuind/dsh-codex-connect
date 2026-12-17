@@ -39,6 +39,7 @@ export interface OpenAICodexWebAuthOptions {
   challengeTimeoutMs?: number
   authorizationTimeoutMs?: number | undefined
   quotaState?: OpenAICodexQuotaState | undefined
+  onAccountChanged?: (() => void) | undefined
 }
 
 function waitForPromptAbort(prompt: AuthPrompt, operationSignal: AbortSignal): Promise<string> {
@@ -86,6 +87,7 @@ export class OpenAICodexWebAuth {
   private readonly challengeTimeoutMs: number
   private readonly authorizationTimeoutMs: number
   private readonly quotaState: OpenAICodexQuotaState | undefined
+  private readonly onAccountChanged: (() => void) | undefined
 
   constructor(
     private readonly store: OpenAICodexCredentialStore,
@@ -94,6 +96,7 @@ export class OpenAICodexWebAuth {
     this.challengeTimeoutMs = options.challengeTimeoutMs ?? OPENAI_CODEX_AUTH_URL_TIMEOUT_MS
     this.authorizationTimeoutMs = options.authorizationTimeoutMs ?? OPENAI_CODEX_AUTHORIZATION_TIMEOUT_MS
     this.quotaState = options.quotaState
+    this.onAccountChanged = options.onAccountChanged
     if (!Number.isFinite(this.challengeTimeoutMs) || this.challengeTimeoutMs <= 0) {
       throw new TypeError('OpenAI Codex auth URL timeout must be a positive finite number')
     }
@@ -184,6 +187,7 @@ export class OpenAICodexWebAuth {
       if (action === 'logout') {
         await logoutOpenAICodex(this.store)
         this.quotaState?.invalidate()
+        this.onAccountChanged?.()
         this.state = { status: 'signed-out' }
       } else if (action === 'cancel') {
         this.state = await this.readStoredStatus()
@@ -206,6 +210,7 @@ export class OpenAICodexWebAuth {
       this.challenge = undefined
       await operation()
       this.quotaState?.invalidate()
+      this.onAccountChanged?.()
       result = await this.readStoredStatus()
       this.state = result
     })()
@@ -247,6 +252,7 @@ export class OpenAICodexWebAuth {
     this.operation = login().then(
       async () => {
         this.quotaState?.invalidate()
+        this.onAccountChanged?.()
         this.manualPromptClosed = true
         this.pendingManualPrompt?.reject(new Error('OpenAI Codex manual callback is unavailable'))
         if (this.challenge === undefined) {

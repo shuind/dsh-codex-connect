@@ -313,7 +313,7 @@ export async function buildCodexWirePayload(options: BuildCodexRequestOptions): 
 
   const input: unknown[] = []
   if (useAdditionalTools && activeInitialTools.length > 0) {
-    input.push({ type: 'additional_tools', tools: activeInitialTools })
+    input.push({ type: 'additional_tools', role: 'developer', tools: activeInitialTools })
   }
   const leadingSystem = leadingSystemParts.join('\n\n')
   if (leadingSystem.length > 0) {
@@ -360,7 +360,7 @@ export async function buildCodexWirePayload(options: BuildCodexRequestOptions): 
       }
       if (added.length > 0 && useAdditionalTools) {
         input.push({ role: 'developer', content: renderIncrementalToolsNotice(unavailableTools) })
-        input.push({ type: 'additional_tools', tools: added })
+        input.push({ type: 'additional_tools', role: 'developer', tools: added })
       }
       const trueRemovals = removedNames.filter(name => !addedNames.has(name))
       if (trueRemovals.length > 0) {

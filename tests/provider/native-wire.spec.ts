@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   BlockAssembler,
   createAssistantMessage,
+  createDeveloperMessage,
   createToolResultMessage,
   createUserMessage,
   ToolCallId,
@@ -504,6 +505,121 @@ describe('Native Codex WebSocket pool & continuation', () => {
     expect(postOutputCalls).toBe(1)
     expect(failed.assembler.finish).toMatchObject({ kind: 'error', failure: { code: 'SERVER' } })
   })
+
+  it('closes an open WebSocket after an in-band quota error instead of returning it to the pool', async () => {
+    const sockets: MockWebSocket[] = []
+    let turn = 0
+    const adapter = createOpenAICodexAdapter(fakeCredentialStore('acc_quota'), () => undefined, {
+      retryBaseDelayMs: 0,
+      websocketFactory: (url, headers) => {
+        const socket = new MockWebSocket(url, headers, (_frame, ws) => {
+          turn += 1
+          queueMicrotask(() => {
+            if (turn === 1) {
+              ws.emitJson({ type: 'error', status: 429, error: { code: 'usage_limit_reached', plan_type: 'team', message: 'limit' } })
+            } else {
+              ws.emitJson({ type: 'response.output_item.done', output_index: 0, item: { type: 'message', id: 'msg_ok', role: 'assistant', content: [{ type: 'output_text', text: 'fresh-ok', annotations: [] }] } })
+              ws.emitJson({ type: 'response.completed', response: { id: 'resp_ok', status: 'completed', output: [], usage: { input_tokens: 5, output_tokens: 2 } } })
+            }
+          })
+        })
+        sockets.push(socket)
+        return socket
+      },
+    })
+    const req = {
+      provider: OPENAI_CODEX_PROVIDER,
+      model: 'gpt-6.3-astra',
+      messages: [createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } })],
+      sessionId: 'sess-quota' as never,
+    }
+    const first = await collectStream(adapter.stream(req))
+    expect(first.assembler.finish).toMatchObject({ kind: 'error', failure: { code: 'QUOTA', status: 429 } })
+    expect(sockets).toHaveLength(1)
+    expect(sockets[0]!.readyState).toBe(3)
+    expect(sockets[0]!.closeCalls).toEqual([{ code: 1000, reason: 'error' }])
+
+    const second = await collectStream(adapter.stream(req))
+    expect(second.assembler.blocks()).toEqual([{ type: 'text', text: 'fresh-ok' }])
+    expect(sockets).toHaveLength(2)
+    expect(adapter.getWebSocketStats('sess-quota')).toMatchObject({ connectionsCreated: 2, connectionsReused: 0, websocketFailures: 1 })
+    adapter.dispose()
+  })
+
+  it('isolates pooled WebSockets by accountKey for distinct users in the same Team workspace', async () => {
+    const teamJwt = (userId: string) => {
+      const enc = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
+      return `${enc({ alg: 'none' })}.${enc({ 'https://api.openai.com/auth': { chatgpt_account_id: 'ws_team_1', chatgpt_user_id: userId } })}.sig`
+    }
+    let activeUser = 'user_a'
+    const store = {
+      captureActiveAccount: async () => {
+        const cred: OAuthCredential = { type: 'oauth', access: teamJwt(activeUser), refresh: 'ref', expires: Date.now() + 3_600_000, accountId: 'ws_team_1' }
+        return { read: async () => cred, modify: async () => cred }
+      },
+    } as unknown as OpenAICodexCredentialStore
+    const sockets: MockWebSocket[] = []
+    const adapter = createOpenAICodexAdapter(store, () => undefined, {
+      websocketFactory: (url, headers) => {
+        const socket = new MockWebSocket(url, headers, (_frame, ws) => {
+          queueMicrotask(() => {
+            ws.emitJson({ type: 'response.output_item.done', output_index: 0, item: { type: 'message', id: `msg_${sockets.length}`, role: 'assistant', content: [{ type: 'output_text', text: 'ok', annotations: [] }] } })
+            ws.emitJson({ type: 'response.completed', response: { id: `resp_${sockets.length}`, status: 'completed', output: [], usage: { input_tokens: 5, output_tokens: 1 } } })
+          })
+        })
+        sockets.push(socket)
+        return socket
+      },
+    })
+    const req = {
+      provider: OPENAI_CODEX_PROVIDER,
+      model: 'gpt-6.3-astra',
+      messages: [createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } })],
+      sessionId: 'sess-team' as never,
+    }
+    await collectStream(adapter.stream(req))
+    activeUser = 'user_b'
+    await collectStream(adapter.stream(req))
+    expect(sockets).toHaveLength(2)
+    expect(sockets[0]!.headers['authorization']).toBe(`Bearer ${teamJwt('user_a')}`)
+    expect(sockets[1]!.headers['authorization']).toBe(`Bearer ${teamJwt('user_b')}`)
+    adapter.dispose()
+  })
+
+  it('retireConnections closes idle sockets immediately and retires in-flight sockets after release', async () => {
+    const sockets: MockWebSocket[] = []
+    let releaseBusy: (() => void) | undefined
+    const adapter = createOpenAICodexAdapter(fakeCredentialStore('acc_retire'), () => undefined, {
+      websocketFactory: (url, headers) => {
+        const socket = new MockWebSocket(url, headers, (_frame, ws) => {
+          const finish = () => {
+            ws.emitJson({ type: 'response.output_item.done', output_index: 0, item: { type: 'message', id: 'msg', role: 'assistant', content: [{ type: 'output_text', text: 'ok', annotations: [] }] } })
+            ws.emitJson({ type: 'response.completed', response: { id: 'resp', status: 'completed', output: [], usage: { input_tokens: 5, output_tokens: 1 } } })
+          }
+          if (headers['session-id'] === 'sess-busy' && releaseBusy === undefined) releaseBusy = finish
+          else queueMicrotask(finish)
+        })
+        sockets.push(socket)
+        return socket
+      },
+    })
+    const msg = [createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } })]
+    await collectStream(adapter.stream({ provider: OPENAI_CODEX_PROVIDER, model: 'gpt-6.3-astra', messages: msg, sessionId: 'sess-idle' as never }))
+    const busyPromise = collectStream(adapter.stream({ provider: OPENAI_CODEX_PROVIDER, model: 'gpt-6.3-astra', messages: msg, sessionId: 'sess-busy' as never }))
+    await vi.waitFor(() => { expect(releaseBusy).toBeDefined() })
+
+    adapter.retireConnections()
+    expect(sockets[0]!.closeCalls).toEqual([{ code: 1000, reason: 'account_changed' }])
+    expect(sockets[1]!.readyState).toBe(1)
+
+    releaseBusy!()
+    const busyResult = await busyPromise
+    expect(busyResult.assembler.blocks()).toEqual([{ type: 'text', text: 'ok' }])
+    expect(sockets[1]!.readyState).toBe(3)
+    await collectStream(adapter.stream({ provider: OPENAI_CODEX_PROVIDER, model: 'gpt-6.3-astra', messages: msg, sessionId: 'sess-busy' as never }))
+    expect(sockets).toHaveLength(3)
+    adapter.dispose()
+  })
 })
 
 describe('GPT-6.2 wire invariants & legacy pi-ai v2 replay compatibility', () => {
@@ -618,5 +734,45 @@ describe('GPT-6.2 wire invariants & legacy pi-ai v2 replay compatibility', () =>
         messages: [createUserMessage({ content: [{ type: 'text', text: 'persist' }], source: { kind: 'user' } })],
       },
     })).rejects.toMatchObject({ code: 'UNSUPPORTED_REASONING_EFFORT' })
+  })
+
+  it('includes role developer on initial and incremental additional_tools items', async () => {
+    const astra63 = codexBaselineModels().find(entry => entry.id === 'gpt-6.3-astra')!
+    const payload = await buildCodexWirePayload({
+      model: astra63,
+      request: {
+        provider: OPENAI_CODEX_PROVIDER,
+        model: astra63.id,
+        system: 'base prompt',
+        tools: [
+          { name: 'inspect', description: 'inspect files', parameters: { type: 'object', properties: {} } },
+          { name: 'get_goal', description: 'read goal', parameters: { type: 'object', properties: {} }, deferLoading: true },
+        ],
+        messages: [
+          createUserMessage({ content: [{ type: 'text', text: 'status?' }], source: { kind: 'user' } }),
+          createDeveloperMessage({ content: [{ type: 'tool-addition', toolName: 'get_goal' }], source: { kind: 'tool-registry' } }),
+        ],
+      },
+    })
+
+    expect(payload.tools).toBeUndefined()
+    expect(payload.input[0]).toEqual({
+      type: 'additional_tools',
+      role: 'developer',
+      tools: [
+        { type: 'function', name: 'inspect', description: 'inspect files', parameters: { type: 'object', properties: {} }, strict: null },
+      ],
+    })
+    const incremental = payload.input.filter(
+      (item): item is Record<string, unknown> => typeof item === 'object' && item !== null && (item as Record<string, unknown>)['type'] === 'additional_tools',
+    )
+    expect(incremental).toHaveLength(2)
+    expect(incremental[1]).toEqual({
+      type: 'additional_tools',
+      role: 'developer',
+      tools: [
+        { type: 'function', name: 'get_goal', description: 'read goal', parameters: { type: 'object', properties: {} }, strict: null },
+      ],
+    })
   })
 })

@@ -35,6 +35,7 @@ interface PoolEntry {
   readonly socket: CodexWebSocketLike
   readonly createdAt: number
   busy: boolean
+  retired?: boolean | undefined
   idleTimer?: ReturnType<typeof setTimeout> | undefined
   continuation?: ContinuationState | undefined
 }
@@ -120,22 +121,28 @@ export class CodexWebSocketPool {
     for (const entry of perAccount.values()) entry.continuation = undefined
   }
 
+  private closeEntry(entry: PoolEntry, reason = 'dispose'): void {
+    if (entry.idleTimer !== undefined) { clearTimeout(entry.idleTimer); entry.idleTimer = undefined }
+    entry.retired = true
+    entry.continuation = undefined
+    closeSilently(entry.socket, 1000, reason)
+  }
+
   closeSession(sessionId?: string): void {
-    const closeEntry = (entry: PoolEntry): void => {
-      if (entry.idleTimer !== undefined) { clearTimeout(entry.idleTimer); entry.idleTimer = undefined }
-      entry.continuation = undefined
-      closeSilently(entry.socket, 1000, 'dispose')
-    }
-    if (sessionId !== undefined) {
-      const perAccount = this.entries.get(sessionId)
-      if (perAccount !== undefined) {
-        for (const entry of perAccount.values()) closeEntry(entry)
-        this.entries.delete(sessionId)
-      }
-      return
-    }
+    const groups = sessionId === undefined ? this.entries.values() : [this.entries.get(sessionId)].filter(v => v !== undefined)
+    for (const perAccount of groups) for (const entry of perAccount.values()) this.closeEntry(entry)
+    if (sessionId === undefined) this.entries.clear()
+    else this.entries.delete(sessionId)
+  }
+
+  /** Detach all pooled sockets, closing idle ones immediately and retiring busy ones on release. */
+  retireSessions(): void {
     for (const perAccount of this.entries.values()) {
-      for (const entry of perAccount.values()) closeEntry(entry)
+      for (const entry of perAccount.values()) {
+        entry.retired = true
+        entry.continuation = undefined
+        if (!entry.busy) this.closeEntry(entry, 'account_changed')
+      }
     }
     this.entries.clear()
   }
@@ -239,22 +246,14 @@ export class CodexWebSocketPool {
       : attach(created as CodexWebSocketLike)
   }
 
-  private async acquireSocket(
-    url: string,
-    headers: Record<string, string>,
-    sessionId: string | undefined,
-    accountId: string,
-    signal?: AbortSignal,
-  ): Promise<{ socket: CodexWebSocketLike; pooledEntry?: PoolEntry; reused: boolean }> {
-    if (sessionId === undefined) {
-      return { socket: await this.openSocket(url, headers, signal), reused: false }
-    }
+  private async acquireSocket(url: string, headers: Record<string, string>, sessionId: string | undefined, accountId: string, signal?: AbortSignal): Promise<{ socket: CodexWebSocketLike; pooledEntry?: PoolEntry; reused: boolean }> {
+    if (sessionId === undefined) return { socket: await this.openSocket(url, headers, signal), reused: false }
     let perAccount = this.entries.get(sessionId)
     const existing = perAccount?.get(accountId)
     if (existing !== undefined) {
       if (existing.idleTimer !== undefined) { clearTimeout(existing.idleTimer); existing.idleTimer = undefined }
       const expired = Date.now() - existing.createdAt >= this.maxAgeMs
-      if (!existing.busy && !expired && existing.socket.readyState === WS_OPEN_STATE) {
+      if (!existing.busy && !existing.retired && !expired && existing.socket.readyState === WS_OPEN_STATE) {
         existing.busy = true
         return { socket: existing.socket, pooledEntry: existing, reused: true }
       }
@@ -283,8 +282,8 @@ export class CodexWebSocketPool {
       ...(options.extraHeaders === undefined ? {} : { extraHeaders: options.extraHeaders }),
     })
     const { sessionId } = options
-    const { accountId } = options.credentials
-    const { socket, pooledEntry, reused } = await this.acquireSocket(url, headers, sessionId, accountId, options.signal)
+    const accountKey = options.credentials.accountKey ?? options.credentials.accountId
+    const { socket, pooledEntry, reused } = await this.acquireSocket(url, headers, sessionId, accountKey, options.signal)
 
     const useDelta = options.useDeltaContinuation !== false && pooledEntry !== undefined
     let wirePayload: CodexWirePayload = options.payload
@@ -321,34 +320,41 @@ export class CodexWebSocketPool {
     }
 
     let released = false
-    let keepConnection = true
-    const release = (): void => {
+    let discarded = false
+    let failed = false
+    const markFailed = (): void => {
+      if (failed) return
+      failed = true
+      if (sessionId !== undefined) this.ensureStats(sessionId).websocketFailures += 1
+    }
+    const discard = (): void => {
+      if (discarded) return
+      discarded = true
+      if (pooledEntry === undefined || sessionId === undefined) { closeSilently(socket); return }
+      this.closeEntry(pooledEntry, 'error')
+      this.removeEntry(sessionId, accountKey, pooledEntry)
+    }
+    const release = (completed: boolean): void => {
       if (released) return
       released = true
-      if (pooledEntry === undefined || sessionId === undefined) { closeSilently(socket); return }
-      if (!keepConnection || this.disposed || pooledEntry.socket.readyState !== WS_OPEN_STATE) {
-        closeSilently(pooledEntry.socket)
-        this.removeEntry(sessionId, accountId, pooledEntry)
-        return
-      }
+      if (!completed || failed || this.disposed || pooledEntry === undefined || sessionId === undefined || pooledEntry.retired || pooledEntry.socket.readyState !== WS_OPEN_STATE) { discard(); return }
       pooledEntry.busy = false
-      this.scheduleIdleExpiry(sessionId, accountId, pooledEntry)
+      this.scheduleIdleExpiry(sessionId, accountKey, pooledEntry)
     }
 
     // Attach message/error/close listeners BEFORE sending so early frames can never be dropped.
-    const stream = this.attachTurnListener(socket, options.signal, options.idleTimeoutMs, () => {
-      if (!keepConnection && sessionId !== undefined) this.ensureStats(sessionId).websocketFailures += 1
-      release()
+    const stream = this.attachTurnListener(socket, options.signal, options.idleTimeoutMs, completed => {
+      if (!completed) markFailed()
+      release(completed)
     })
 
     try {
       socket.send(JSON.stringify({ type: 'response.create', ...wirePayload }))
     } catch (error: unknown) {
-      keepConnection = false
+      markFailed()
       if (pooledEntry !== undefined) pooledEntry.continuation = undefined
-      if (sessionId !== undefined) this.ensureStats(sessionId).websocketFailures += 1
       stream.detach()
-      release()
+      release(false)
       const detail = error instanceof Error ? error.message : String(error)
       throw new CodexWireError(`WebSocket send failed: ${detail}`, {
         code: 'TRANSPORT', retryable: true, transportFailure: true, cause: error,
@@ -360,25 +366,20 @@ export class CodexWebSocketPool {
       reused,
       usedDelta,
       commitContinuation(responseId, wireItems) {
-        if (useDelta && pooledEntry !== undefined && responseId !== undefined && responseId.length > 0) {
+        if (useDelta && pooledEntry !== undefined && !pooledEntry.retired && responseId !== undefined && responseId.length > 0) {
           pooledEntry.continuation = { lastRequestBody: options.payload, lastResponseId: responseId, lastResponseItems: wireItems }
         }
       },
       fail() {
-        keepConnection = false
+        markFailed()
         if (pooledEntry !== undefined) pooledEntry.continuation = undefined
         stream.detach()
-        release()
+        if (!released || !pooledEntry?.busy) discard()
       },
     }
   }
 
-  private attachTurnListener(
-    socket: CodexWebSocketLike,
-    signal: AbortSignal | undefined,
-    idleTimeoutMs: number | undefined,
-    onDone: () => void,
-  ): { events: AsyncGenerator<Record<string, unknown>>; detach(): void } {
+  private attachTurnListener(socket: CodexWebSocketLike, signal: AbortSignal | undefined, idleTimeoutMs: number | undefined, onDone: (completed: boolean) => void): { events: AsyncGenerator<Record<string, unknown>>; detach(): void } {
     const queue: Record<string, unknown>[] = []
     let wake: (() => void) | undefined
     let closed = false
@@ -475,7 +476,7 @@ export class CodexWebSocketPool {
         }
       } finally {
         detach()
-        onDone()
+        onDone(sawCompletion)
       }
     }
 

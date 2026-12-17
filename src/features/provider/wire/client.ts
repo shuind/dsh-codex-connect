@@ -175,7 +175,7 @@ export async function* streamCodexResponses(options: StreamCodexResponsesOptions
           }
           if (error.resetContinuation && !resetContinuationOnce) {
             resetContinuationOnce = true
-            pool.clearContinuation(sessionId, credentials.accountId)
+            pool.clearContinuation(sessionId, credentials.accountKey ?? credentials.accountId)
             continue
           }
           if (error.transportFailure && transport === 'auto') {

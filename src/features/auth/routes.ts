@@ -113,6 +113,7 @@ export function registerOpenAICodexAuthRoutes(
   fastModeOverride?: FastModeRegistry,
   authorizationTimeoutMs?: number,
   quotaState?: OpenAICodexQuotaState,
+  onAccountChanged?: () => void,
 ): void {
   const storedFilename = (store as OpenAICodexCredentialStore & { filename?: unknown }).filename
   const fastMode = fastModeOverride ?? createConversationSpeedRegistry(ctx)
@@ -121,7 +122,7 @@ export function registerOpenAICodexAuthRoutes(
     : new OpenAICodexTrustedOriginsStore())
 
   ctx.effect(function* () {
-    const auth = new OpenAICodexWebAuth(store, { authorizationTimeoutMs, quotaState })
+    const auth = new OpenAICodexWebAuth(store, { authorizationTimeoutMs, quotaState, onAccountChanged })
     yield () => auth.dispose()
 
     const authorize = async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {

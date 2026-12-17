@@ -339,13 +339,14 @@ export async function checkForOpenAICodexUpdate(options: UpdateCheckOptions): Pr
     releaseUrl: openAICodexReleaseUrl(latestVersion),
   }
   const rawDshVersion = options.dshVersion === undefined ? await readInstalledDshVersion() : options.dshVersion
-  if (typeof rawDshVersion !== 'string' || parseOpenAICodexVersion(rawDshVersion) === undefined) {
-    return baseResult
-  }
-  const dshVersion = normalizeOpenAICodexVersion(rawDshVersion)
+  if (rawDshVersion === null) return baseResult
   const requiredDsh = await lookupRequiredDshRange(fetchImpl, latestVersion, source, timeoutMs)
   if (requiredDsh === undefined) return baseResult
+  if (typeof rawDshVersion !== 'string' || parseOpenAICodexVersion(rawDshVersion) === undefined) {
+    return { ...baseResult, requiredDsh }
+  }
+  const dshVersion = normalizeOpenAICodexVersion(rawDshVersion)
   const dshCompatible = satisfiesOpenAICodexDshRange(dshVersion, requiredDsh)
-  if (dshCompatible === undefined) return baseResult
+  if (dshCompatible === undefined) return { ...baseResult, requiredDsh }
   return { ...baseResult, dshVersion, requiredDsh, dshCompatible }
 }

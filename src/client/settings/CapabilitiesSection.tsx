@@ -1,6 +1,7 @@
-/** Grouped settings cards: web search (with accuracy reference) and context & images. */
+/** Grouped settings cards: speed & reasoning, web search (with accuracy reference), and context & images. */
 
 import type { OpenAICodexSettingsConfig } from '../../shared/settings.ts'
+import { OPENAI_CODEX_REASONING_EFFORTS, parseOpenAICodexReasoningEffort } from '../../shared/models.ts'
 import type { OpenAICodexTranslate } from './AccountSection.tsx'
 import {
   bodyStyle,
@@ -25,6 +26,7 @@ export interface CapabilitiesSectionProps {
     field: Key,
     value: OpenAICodexSettingsConfig[Key],
   ) => void
+  onToggleFastDefault: (target: 'session' | 'subagent', enabled: boolean) => void
 }
 
 const BROWSECOMP_ENTRIES = [
@@ -51,7 +53,10 @@ export function CapabilitiesSection({
   validImageModelHint,
   t,
   onUpdate,
+  onToggleFastDefault,
 }: CapabilitiesSectionProps) {
+  const sessionFast = (draft.newSessionSpeedMode ?? (draft.enableNewSessionFastMode ? 'fast' : 'standard')) === 'fast'
+  const subagentFast = (draft.newSubagentSpeedMode ?? (draft.enableNewSubagentFastMode ? 'fast' : 'standard')) === 'fast'
   const activeSearchModel = draft.searchModel.trim()
 
   return (
@@ -62,6 +67,50 @@ export function CapabilitiesSection({
       hidden={!visible}
       style={{ ...fieldsetStyle, display: visible ? fieldsetStyle.display : 'none' }}
     >
+      <div className="cc-card" role="group" aria-label={t('speedAndReasoningHeading')}>
+        <h3 className="cc-card-title">{t('speedAndReasoningHeading')}</h3>
+        <div className="cc-row">
+          <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+            <label htmlFor={`${panelPrefix}-reasoning`} style={labelStyle}>{t('reasoningEffort')}</label>
+            <span style={bodyStyle}>{t('reasoningEffortHelp')}</span>
+          </span>
+          <select
+            id={`${panelPrefix}-reasoning`}
+            className="cc-input"
+            style={{ width: 150, flexShrink: 0 }}
+            value={draft.reasoningEffort ?? ''}
+            onChange={event => { onUpdate('reasoningEffort', parseOpenAICodexReasoningEffort(event.currentTarget.value || undefined) ?? undefined) }}
+          >
+            <option value="">{t('reasoningProviderDefault')}</option>
+            {OPENAI_CODEX_REASONING_EFFORTS.map(effort => <option key={effort} value={effort}>{effort}</option>)}
+          </select>
+        </div>
+        <label className="cc-row" style={{ cursor: 'pointer' }}>
+          <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+            <span style={labelStyle}>{t('enableNewSessionFastMode')}</span>
+            <span style={bodyStyle}>{t('enableNewSessionFastModeHelp')}</span>
+          </span>
+          <input
+            type="checkbox"
+            className="cc-switch"
+            checked={sessionFast}
+            onChange={event => { onToggleFastDefault('session', event.currentTarget.checked) }}
+          />
+        </label>
+        <label className="cc-row" style={{ cursor: 'pointer' }}>
+          <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+            <span style={labelStyle}>{t('enableNewSubagentFastMode')}</span>
+            <span style={bodyStyle}>{t('enableNewSubagentFastModeHelp')}</span>
+          </span>
+          <input
+            type="checkbox"
+            className="cc-switch"
+            checked={subagentFast}
+            onChange={event => { onToggleFastDefault('subagent', event.currentTarget.checked) }}
+          />
+        </label>
+      </div>
+
       <div className="cc-card" role="group" aria-label={t('searchHeading')}>
         <h3 className="cc-card-title">{t('searchHeading')}</h3>
         <label className="cc-row" style={{ cursor: 'pointer', borderBottom: 0, paddingBottom: 0 }}>

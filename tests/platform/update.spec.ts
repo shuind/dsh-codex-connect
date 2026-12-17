@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   checkForOpenAICodexUpdate,
   compareOpenAICodexVersions,
+  formatOpenAICodexDshRange,
   OPENAI_CODEX_GITHUB_LATEST_RELEASE_URL,
   OPENAI_CODEX_NPM_METADATA_URL,
   OPENAI_CODEX_PACKAGE_NAME,
@@ -52,6 +53,15 @@ describe('Codex Connect update checker', () => {
     expect(satisfiesOpenAICodexDshRange('0.3.0-rc.1', '>=0.3.0-rc.1 <=0.3.0-rc.2')).toBe(true)
     expect(satisfiesOpenAICodexDshRange('0.3.0-rc.2', '>=0.3.0-rc.1 <=0.3.0-rc.2')).toBe(true)
     expect(satisfiesOpenAICodexDshRange('0.3.0-rc.3', '>=0.3.0-rc.1 <=0.3.0-rc.2')).toBe(false)
+    expect(satisfiesOpenAICodexDshRange('0.3.0-rc.1', '>=0.3.0-rc.1 <=0.3.0-rc.3')).toBe(true)
+    expect(satisfiesOpenAICodexDshRange('0.3.0-rc.3', '>=0.3.0-rc.1 <=0.3.0-rc.3')).toBe(true)
+    expect(satisfiesOpenAICodexDshRange('0.3.0-rc.4', '>=0.3.0-rc.1 <=0.3.0-rc.3')).toBe(false)
+    expect(satisfiesOpenAICodexDshRange('0.3.0-rc.1', '>=0.3.0-rc.1 <=0.3.0-rc.4')).toBe(true)
+    expect(satisfiesOpenAICodexDshRange('0.3.0-rc.4', '>=0.3.0-rc.1 <=0.3.0-rc.4')).toBe(true)
+    expect(satisfiesOpenAICodexDshRange('0.3.0-rc.5', '>=0.3.0-rc.1 <=0.3.0-rc.4')).toBe(false)
+    expect(formatOpenAICodexDshRange('>=0.3.0-rc.1 <=0.3.0-rc.4')).toBe('0.3.0-rc.1–0.3.0-rc.4')
+    expect(formatOpenAICodexDshRange('>=0.3.0-rc.1 <=0.3.0-rc.1')).toBe('0.3.0-rc.1')
+    expect(formatOpenAICodexDshRange('>=0.2.3 <0.3.0')).toBe('>=0.2.3 <0.3.0')
     expect(satisfiesOpenAICodexDshRange('0.2.2-rc.5', 'invalid range')).toBeUndefined()
     expect(satisfiesOpenAICodexDshRange('invalid', '>=0.2.2')).toBeUndefined()
   })
@@ -184,6 +194,55 @@ describe('Codex Connect update checker', () => {
       releaseUrl: 'https://github.com/shuind/dsh-codex-connect/releases/tag/v0.2.1',
       dshCompatible: false,
     })).toBeUndefined()
+    expect(parseOpenAICodexUpdateResult({
+      status: 'update-available',
+      currentVersion: '0.2.0',
+      latestVersion: '0.2.1',
+      releaseUrl: 'https://github.com/shuind/dsh-codex-connect/releases/tag/v0.2.1',
+      requiredDsh: '>=0.3.0-rc.1 <=0.3.0-rc.4',
+    })).toEqual({
+      status: 'update-available',
+      currentVersion: '0.2.0',
+      latestVersion: '0.2.1',
+      releaseUrl: 'https://github.com/shuind/dsh-codex-connect/releases/tag/v0.2.1',
+      requiredDsh: '>=0.3.0-rc.1 <=0.3.0-rc.4',
+    })
+  })
+
+  it('keeps requiredDsh when the installed DSH version cannot be detected and skips lookup on null', async () => {
+    const fetchMock = vi.fn(async (url: string): Promise<Response> => {
+      if (url === OPENAI_CODEX_NPM_METADATA_URL) return json({ latest: '0.2.12' })
+      expect(url).toBe(openAICodexNpmVersionUrl('0.2.12'))
+      return json({ engines: { dsh: '>=0.3.0-rc.1 <=0.3.0-rc.4' } })
+    })
+    await expect(checkForOpenAICodexUpdate({
+      currentVersion: '0.2.11',
+      dshVersion: 'invalid',
+      fetchImpl: fetchMock,
+    })).resolves.toEqual({
+      status: 'update-available',
+      currentVersion: '0.2.11',
+      latestVersion: '0.2.12',
+      releaseUrl: 'https://github.com/shuind/dsh-codex-connect/releases/tag/v0.2.12',
+      requiredDsh: '>=0.3.0-rc.1 <=0.3.0-rc.4',
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    const skippedFetch = vi.fn(async (url: string): Promise<Response> => {
+      expect(url).toBe(OPENAI_CODEX_NPM_METADATA_URL)
+      return json({ latest: '0.2.12' })
+    })
+    await expect(checkForOpenAICodexUpdate({
+      currentVersion: '0.2.11',
+      dshVersion: null,
+      fetchImpl: skippedFetch,
+    })).resolves.toEqual({
+      status: 'update-available',
+      currentVersion: '0.2.11',
+      latestVersion: '0.2.12',
+      releaseUrl: 'https://github.com/shuind/dsh-codex-connect/releases/tag/v0.2.12',
+    })
+    expect(skippedFetch).toHaveBeenCalledTimes(1)
   })
 
   it('resolves the plugin root and installed DSH version from both source and bundled lib layouts', async () => {

@@ -743,4 +743,29 @@ describe('OpenAI Codex Web OAuth boundary', () => {
       await auth.dispose()
     }
   })
+
+  it('notifies onAccountChanged after sign-in completion, account switch, removal, and sign-out', async () => {
+    const onAccountChanged = vi.fn()
+    mocked.status.mockResolvedValue({ authenticated: true })
+    mocked.usage.mockResolvedValue({ rateLimits: [] })
+    mocked.login.mockImplementationOnce(async (interaction: AuthInteraction) => {
+      interaction.notify({ type: 'auth_url', url: 'https://auth.openai.com/authorize?state=ok' })
+    })
+    mocked.logout.mockResolvedValueOnce(undefined)
+    storeMethods.activate.mockResolvedValueOnce({} as never)
+    storeMethods.removeAccount.mockResolvedValueOnce(undefined)
+    const auth = new OpenAICodexWebAuth(store, { onAccountChanged })
+    try {
+      await auth.signIn()
+      await vi.waitFor(() => { expect(onAccountChanged).toHaveBeenCalledTimes(1) })
+      await auth.activateAccount(`acct_${'a'.repeat(43)}`)
+      expect(onAccountChanged).toHaveBeenCalledTimes(2)
+      await auth.removeAccount(`acct_${'a'.repeat(43)}`, `acct_${'b'.repeat(43)}`)
+      expect(onAccountChanged).toHaveBeenCalledTimes(3)
+      await auth.signOut()
+      expect(onAccountChanged).toHaveBeenCalledTimes(4)
+    } finally {
+      await auth.dispose()
+    }
+  })
 })

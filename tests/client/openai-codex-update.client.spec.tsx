@@ -151,4 +151,25 @@ describe('Codex Connect passive settings update notice', () => {
     expect(zh.newVersionIncompatible).toContain('不适配当前 DSH')
     store.dispose()
   })
+
+  it('shows the formatted compatible DSH version range in Settings when an update is compatible', async () => {
+    const browserStorage = storageFixture()
+    vi.stubGlobal('localStorage', browserStorage)
+    vi.stubGlobal('fetch', vi.fn(async (): Promise<Response> => json({
+      status: 'update-available',
+      currentVersion: '0.2.11',
+      latestVersion: '0.2.12',
+      releaseUrl: 'https://github.com/shuind/dsh-codex-connect/releases/tag/v0.2.12',
+      dshVersion: '0.3.0-rc.4',
+      requiredDsh: '>=0.3.0-rc.1 <=0.3.0-rc.4',
+      dshCompatible: true,
+    })))
+
+    const store = new OpenAICodexUpdateStore('0.2.11')
+    await act(async () => { await store.refresh(true) })
+    render(<OpenAICodexUpdateSettings updater={store} t={t} />)
+    expect(screen.getByRole('region').textContent).toContain('v0.2.12 available (DSH 0.3.0-rc.1–0.3.0-rc.4)')
+    expect(zh.newVersionAvailableWithDsh).toContain('适配 DSH {requiredDsh}')
+    store.dispose()
+  })
 })

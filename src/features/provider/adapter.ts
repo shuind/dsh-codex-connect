@@ -251,6 +251,11 @@ export class OpenAICodexAdapter extends LlmAdapter {
     this.pool.dispose()
   }
 
+  /** Close idle pooled WebSockets and retire busy ones on release (e.g. after account changes). */
+  retireConnections(): void {
+    this.pool.retireSessions()
+  }
+
   /** Return per-session WebSocket transport counters for telemetry and verification. */
   getWebSocketStats(sessionId: string): CodexWebSocketStats | undefined {
     return this.pool.getStats(sessionId)

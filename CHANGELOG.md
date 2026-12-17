@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.12 (2026-12-18)
+
+- **适配 DeepSeek Harness `0.3.0-rc.3` / `0.3.0-rc.4`（兼容 `0.3.0-rc.1`–`0.3.0-rc.4`）**：
+  - 将宿主兼容范围扩展为 `engines.dsh: >=0.3.0-rc.1 <=0.3.0-rc.4`，全部 `@deepseek-ai/dsh-*` 开发依赖与锁文件升级至 `0.3.0-rc.4`，`@deepseek-ai/cordis` 对齐 `4.2.1`、`@deepseek-ai/cordis-plugin-include` / `cordis-plugin-loader` 对齐 `1.2.1`，同步更新文档与范围单测。
+- **修复动态激活工具（`additional_tools`）报 `Missing required parameter: 'input[0].role'`**：
+  - 在 `buildCodexWirePayload` 构造初始与增量 `type: 'additional_tools'` 输入项时补齐必填字段 `role: 'developer'`，并补充回归测试。
+- **更新提示条展示适配的 DSH 版本范围**：
+  - 设置页内联更新提示在兼容新版本或无法识别本机 DSH 版本时也会展示格式化后的 `engines.dsh`（如 `0.3.0-rc.1–0.3.0-rc.4`），不再仅在不兼容时显示。
+- **设置页与 WebSocket 连接池加固**：
+  - 在设置页「能力」页签补充默认推理强度与新会话 / 子代理默认 Fast 模式开关。
+  - 账户登录、切换或退出时通过 `retireConnections()` 立即关闭空闲连接并在释放时淘汰在途 WebSocket，同时改用 `accountKey` 隔离连接池与续传清理，避免失败或未完成流残留复用。
+
 ## 0.2.11 (2026-12-14)
 
 - **适配 DeepSeek Harness `0.3.0-rc.2`（同时兼容 `0.3.0-rc.1`）**：

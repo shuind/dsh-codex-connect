@@ -5,6 +5,7 @@ import type { CSSProperties } from 'react'
 import type { OpenAICodexSettingsKey } from '../locales/index.ts'
 import type { OpenAICodexUpdateSnapshot } from '../shared/update-store.ts'
 import { OpenAICodexUpdateStore } from '../shared/update-store.ts'
+import { formatOpenAICodexDshRange } from '../../shared/update.ts'
 
 export interface OpenAICodexUpdateNoticeInjected {
   updater: OpenAICodexUpdateStore
@@ -48,13 +49,16 @@ export function OpenAICodexUpdateSettings({ updater, t }: OpenAICodexUpdateSetti
   if (snapshot.status !== 'update-available' || latestVersion === undefined) return null
 
   const incompatible = isIncompatibleUpdate(snapshot)
+  const formattedDsh = snapshot.requiredDsh === undefined ? undefined : formatOpenAICodexDshRange(snapshot.requiredDsh)
   const text = incompatible
     ? t('newVersionIncompatible', {
         version: latestVersion,
         dshVersion: snapshot.dshVersion,
-        requiredDsh: snapshot.requiredDsh,
+        requiredDsh: formattedDsh,
       })
-    : t('newVersionAvailable', { version: latestVersion })
+    : formattedDsh === undefined
+      ? t('newVersionAvailable', { version: latestVersion })
+      : t('newVersionAvailableWithDsh', { version: latestVersion, requiredDsh: formattedDsh })
 
   return (
     <div style={inlineBarStyle} role="region" aria-label={t('updateHeading')}>

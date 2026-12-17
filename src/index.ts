@@ -255,6 +255,7 @@ export function apply(ctx: Context, config: Config | VolatileConfig): void {
       fastMode,
       configValue(config.oauthTimeoutMs) ?? OPENAI_CODEX_AUTHORIZATION_TIMEOUT_MS,
       quota,
+      () => { adapter.retireConnections() },
     )
     registerOpenAICodexOriginalImageRoute(webCtx, trustedOrigins, imageAssets)
   })

@@ -53,7 +53,12 @@ const UNAVAILABLE_SNAPSHOT = {
 
 const CONFIG_FIELDS = [
   'models',
+  'newSessionSpeedMode',
+  'newSubagentSpeedMode',
+  'reasoningEffort',
   'contextWindowOverrides',
+  'enableNewSessionFastMode',
+  'enableNewSubagentFastMode',
   'enableNativeCompaction',
   'enableImageGeneration',
   'imageModelHint',
@@ -175,6 +180,21 @@ export function OpenAICodexConfiguration({ scope, t, activeModule, panelIdPrefix
     setFeedback('idle')
   }
 
+  const toggleFastDefault = (target: 'session' | 'subagent', enabled: boolean): void => {
+    setStaged(current => {
+      const base = current !== undefined && current.scope === scope ? current.baseline : snapshot.value
+      const source = current !== undefined && current.scope === scope ? current.draft : base
+      if (base === undefined || source === undefined) return current
+      const nextDraft = target === 'session'
+        ? { ...source, enableNewSessionFastMode: enabled, newSessionSpeedMode: undefined }
+        : { ...source, enableNewSubagentFastMode: enabled, newSubagentSpeedMode: undefined }
+      return CONFIG_FIELDS.some(key => !sameField(key, base[key], nextDraft[key]))
+        ? { scope, baseline: base, draft: nextDraft }
+        : undefined
+    })
+    setFeedback('idle')
+  }
+
   const discard = (): void => {
     setStaged(undefined)
     setFeedback('idle')
@@ -209,7 +229,9 @@ export function OpenAICodexConfiguration({ scope, t, activeModule, panelIdPrefix
         }
         const value = field === 'contextWindowOverrides'
           ? { ...Object.fromEntries((modelCatalog ?? []).map(model => [model.id, null])), ...desired.contextWindowOverrides }
-          : desired[field]
+          : field === 'reasoningEffort' || field === 'newSessionSpeedMode' || field === 'newSubagentSpeedMode'
+            ? desired[field] ?? null
+            : desired[field]
         return value === undefined ? { op: 'unset', path: [field] } : { op: 'set', path: [field], value }
       })
       if (ops.length > 0 && !await savingScope.mutate(ops, current.revision)) throw new Error('Host refused the configuration change')
@@ -299,6 +321,7 @@ export function OpenAICodexConfiguration({ scope, t, activeModule, panelIdPrefix
               validImageModelHint={validImageModelHint}
               t={t}
               onUpdate={update}
+              onToggleFastDefault={toggleFastDefault}
             />
           </fieldset>
         </>

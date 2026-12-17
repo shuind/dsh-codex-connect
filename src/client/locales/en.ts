@@ -306,6 +306,7 @@ export const en = {
   checkingForUpdates: 'Checking for updates…',
   upToDate: 'You are using the latest available version ({version}).',
   newVersionAvailable: 'New version available: {version}',
+  newVersionAvailableWithDsh: 'v{version} available (DSH {requiredDsh})',
   newVersionIncompatible: 'v{version} available · incompatible with DSH {dshVersion} (requires {requiredDsh})',
   updateOneLineNotice: 'Codex Connect v{version} is available',
   updateIncompatibleNotice: 'Codex Connect v{version} is available, but incompatible with DSH {dshVersion} (requires {requiredDsh})',

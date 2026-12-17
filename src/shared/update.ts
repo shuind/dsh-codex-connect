@@ -154,6 +154,16 @@ export function satisfiesOpenAICodexDshRange(dshVersion: string, range: string):
   return matched
 }
 
+/** Format an `engines.dsh` range concisely for inline UI banners while preserving complex ranges. */
+export function formatOpenAICodexDshRange(range: string): string {
+  const trimmed = range.trim()
+  const bounds = /^>=\s*(\S+)\s+<=\s*(\S+)$/u.exec(trimmed)
+  if (bounds !== null) {
+    return bounds[1] === bounds[2] ? bounds[1]! : `${bounds[1]}–${bounds[2]}`
+  }
+  return trimmed
+}
+
 /** Validate a route response before it is rendered by the browser. */
 export function parseOpenAICodexUpdateResult(value: unknown): OpenAICodexUpdateResult | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
@@ -177,12 +187,16 @@ export function parseOpenAICodexUpdateResult(value: unknown): OpenAICodexUpdateR
   const dshVersion = record['dshVersion']
   const requiredDsh = record['requiredDsh']
   const dshCompatible = record['dshCompatible']
-  const hasAnyCompat = dshVersion !== undefined || requiredDsh !== undefined || dshCompatible !== undefined
-  if (!hasAnyCompat) {
+  if (requiredDsh === undefined) {
+    if (dshVersion !== undefined || dshCompatible !== undefined) return undefined
     return { status: 'update-available', currentVersion, latestVersion, releaseUrl: expectedUrl }
   }
-  if (typeof dshVersion !== 'string' || parseOpenAICodexVersion(dshVersion) === undefined) return undefined
   if (typeof requiredDsh !== 'string' || requiredDsh.trim().length === 0 || requiredDsh.length > MAX_DSH_RANGE_LENGTH) return undefined
+  const trimmedRequired = requiredDsh.trim()
+  if (dshVersion === undefined && dshCompatible === undefined) {
+    return { status: 'update-available', currentVersion, latestVersion, releaseUrl: expectedUrl, requiredDsh: trimmedRequired }
+  }
+  if (typeof dshVersion !== 'string' || parseOpenAICodexVersion(dshVersion) === undefined) return undefined
   if (typeof dshCompatible !== 'boolean') return undefined
   return {
     status: 'update-available',
@@ -190,7 +204,7 @@ export function parseOpenAICodexUpdateResult(value: unknown): OpenAICodexUpdateR
     latestVersion,
     releaseUrl: expectedUrl,
     dshVersion: normalizeOpenAICodexVersion(dshVersion),
-    requiredDsh: requiredDsh.trim(),
+    requiredDsh: trimmedRequired,
     dshCompatible,
   }
 }
