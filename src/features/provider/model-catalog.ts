@@ -53,6 +53,11 @@ const GPT6_COMPAT: CodexModelCompat = Object.freeze({
   supportsMidConvoEffort: true,
 })
 
+const GPT63_ASTRA_COMPAT: CodexModelCompat = Object.freeze({
+  ...GPT6_COMPAT,
+  supportsAudioInput: true,
+})
+
 function spec(
   id: string,
   name: string,
@@ -75,7 +80,7 @@ function spec(
 }
 
 const BASE_MODELS: readonly CodexModelSpec[] = Object.freeze(sortOpenAICodexModels([
-  spec('gpt-6.3-astra', 'GPT-6.3-Astra', 272_000, GPT63_ASTRA_THINKING_MAP, GPT6_COMPAT),
+  spec('gpt-6.3-astra', 'GPT-6.3-Astra', 272_000, GPT63_ASTRA_THINKING_MAP, GPT63_ASTRA_COMPAT),
   spec('gpt-6.2-astra', 'GPT-6.2-Astra', 272_000, GPT6_THINKING_MAP, GPT6_COMPAT),
   spec('gpt-6.2-sol', 'GPT-6.2-Sol', 500_000, GPT6_THINKING_MAP, GPT6_COMPAT),
   spec('gpt-6.1-sol', 'GPT-6.1-Sol', 500_000, GPT6_THINKING_MAP, GPT6_COMPAT),

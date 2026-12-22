@@ -442,7 +442,7 @@ describe('OpenAI Codex Plugin configuration card', () => {
     const { scope, mutate } = settingsScopeFixture()
     render(<OpenAICodexConfiguration scope={scope} t={t} activeModule="capabilities" />)
     expect(screen.getByRole('combobox', { name: /Default reasoning effort/u })).toBeTruthy()
-    expect(screen.getByRole('checkbox', { name: /Fast Mode for new conversations/u })).toBeTruthy()
+    expect(screen.queryByRole('checkbox', { name: /Fast Mode for new conversations/u })).toBeNull()
     expect(screen.getByRole('checkbox', { name: /Fast Mode for new subagent conversations/u })).toBeTruthy()
     expect(screen.queryByRole('group', { name: en.networkHeading })).toBeNull()
 
@@ -895,38 +895,40 @@ describe('unchanged Host-accepted context budgets', () => {
     expect(readonly.mutate).not.toHaveBeenCalled()
   })
 
-  it('saves and resets default reasoning effort and new-session Fast Mode toggles while updating the badge', async () => {
+  it('saves and resets default reasoning effort and subagent Fast Mode while keeping top-level Fast Mode owned by the composer', async () => {
     vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => requestPath(input) === OPENAI_CODEX_MODEL_CATALOG_PATH
       ? json(modelCatalogFixture([{ id: 'gpt-6.3-astra', name: 'GPT-6.3-Astra' }])) : json({ status: 'signed-out' })))
-    const { scope, mutate } = settingsScopeFixture(true, { ...DEFAULT_OPENAI_CODEX_SETTINGS, newSessionSpeedMode: 'standard' })
+    const { scope, mutate } = settingsScopeFixture(true, {
+      ...DEFAULT_OPENAI_CODEX_SETTINGS,
+      enableNewSessionFastMode: true,
+      newSessionSpeedMode: 'fast',
+    })
     render(<OpenAICodexSettings t={t} configScope={scope} embedded />)
     const capabilities = screen.getByRole('tab', { name: en.capabilitiesModule })
+    // Composer-owned top-level Fast Mode is not shown in Settings or counted in the Capabilities tab badge.
+    expect(within(capabilities).queryByText('1')).toBeNull()
     fireEvent.click(capabilities)
+    expect(screen.queryByRole('checkbox', { name: new RegExp(en.enableNewSessionFastMode) })).toBeNull()
 
     fireEvent.change(screen.getByLabelText(en.reasoningEffort), { target: { value: 'xhigh' } })
-    fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(en.enableNewSessionFastMode) }))
     fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(en.enableNewSubagentFastMode) }))
     fireEvent.click(screen.getByRole('button', { name: en.save }))
     await screen.findByText(en.settingsSaved)
     expect(mutate).toHaveBeenCalledWith([
-      { op: 'set', path: ['newSessionSpeedMode'], value: null },
       { op: 'set', path: ['reasoningEffort'], value: 'xhigh' },
-      { op: 'set', path: ['enableNewSessionFastMode'], value: true },
       { op: 'set', path: ['enableNewSubagentFastMode'], value: true },
     ], 0)
-    await within(capabilities).findByText('2')
+    await within(capabilities).findByText('1')
 
     fireEvent.change(screen.getByLabelText(en.reasoningEffort), { target: { value: '' } })
-    fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(en.enableNewSessionFastMode) }))
     fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(en.enableNewSubagentFastMode) }))
     fireEvent.click(screen.getByRole('button', { name: en.save }))
     await screen.findByText(en.settingsSaved)
     expect(mutate).toHaveBeenLastCalledWith([
       { op: 'set', path: ['reasoningEffort'], value: null },
-      { op: 'set', path: ['enableNewSessionFastMode'], value: false },
       { op: 'set', path: ['enableNewSubagentFastMode'], value: false },
     ], 1)
-    expect(within(capabilities).queryByText('2')).toBeNull()
+    expect(within(capabilities).queryByText('1')).toBeNull()
   })
 })
 

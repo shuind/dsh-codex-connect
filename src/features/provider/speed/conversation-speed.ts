@@ -39,8 +39,12 @@ export class ConversationSpeedRegistry extends FastModeRegistry {
   private readonly controlLimit: number
   private accountEpoch = 0
 
-  constructor(limit = OPENAI_CODEX_FAST_MODE_MAX_SESSIONS, private readonly selectionKey?: (sessionId: string) => string | undefined) {
-    super(limit)
+  constructor(
+    limit = OPENAI_CODEX_FAST_MODE_MAX_SESSIONS,
+    private readonly selectionKey?: (sessionId: string) => string | undefined,
+    defaultEnabled?: () => boolean,
+  ) {
+    super(limit, defaultEnabled)
     this.controlLimit = limit
   }
 
@@ -68,6 +72,13 @@ export class ConversationSpeedRegistry extends FastModeRegistry {
   /** Retire a session's cached control revision when Host model selection changes. */
   invalidateModelSelection(sessionId: unknown): void {
     if (isFastModeSessionId(sessionId)) this.controls.delete(sessionId)
+  }
+
+  /** Retire cached control revisions for untouched sessions after the sticky default changes. */
+  invalidateUntouchedControls(): void {
+    for (const sessionId of [...this.controls.keys()]) {
+      if (!super.hasExplicit(sessionId)) this.controls.delete(sessionId)
+    }
   }
 
   workspaceFor(sessionId: unknown): string {
@@ -122,7 +133,10 @@ export class ConversationSpeedRegistry extends FastModeRegistry {
 }
 
 /** Track Host model-selection revisions so concurrent UI edits stay serialized. */
-export function createConversationSpeedRegistry(ctx: Context): ConversationSpeedRegistry {
+export function createConversationSpeedRegistry(
+  ctx: Context,
+  defaultEnabled?: () => boolean,
+): ConversationSpeedRegistry {
   const selections = new WeakMap<Session, { generation: string; revision: number }>()
   const liveSession = (sessionId: string): Session | undefined => {
     const sessions = ctx.get('sessions') as Partial<SessionStore> | undefined
@@ -138,7 +152,7 @@ export function createConversationSpeedRegistry(ctx: Context): ConversationSpeed
     if (session === undefined) return undefined
     const selection = entry(session)
     return selection.generation + ':' + selection.revision
-  })
+  }, defaultEnabled)
   ctx.on('session/event', (session, event) => {
     if (event.type !== 'model/selection' || liveSession(session.id) !== session) return
     entry(session).revision++

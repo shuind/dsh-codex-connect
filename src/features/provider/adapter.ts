@@ -8,6 +8,7 @@ import {
   resolveRetryPolicy,
   type ContentBlock,
   type GenerateOptions,
+  type LlmImageRequestPricing,
   type LlmModelInfo,
   type LlmProviderInfo,
   type LlmResolvedModelInfo,
@@ -33,6 +34,7 @@ import {
   streamNativeCompactionWithFallback,
   streamWithNativeCompactionScope,
 } from '../compaction/index.ts'
+import { createOpenAICodexImageRequestPricing } from '../images/inputs/pricing.ts'
 import {
   codexBaselineModels,
   OPENAI_CODEX_TRANSPORT,
@@ -334,6 +336,12 @@ export class OpenAICodexAdapter extends LlmAdapter {
 
   override providerRetryPolicy(provider: string): ResolvedRetryPolicy | undefined {
     return provider === OPENAI_CODEX_PROVIDER ? this.retryPolicy : undefined
+  }
+
+  override imageRequestPricing(provider: string, model: string): LlmImageRequestPricing | undefined {
+    if (provider !== OPENAI_CODEX_PROVIDER) return undefined
+    const spec = this.current().modelsById.get(model)
+    return spec === undefined ? undefined : createOpenAICodexImageRequestPricing(spec.input.includes('image'), CODEX_IMAGE_BUDGET.maxPixels)
   }
 
   override imageRequestTarget(provider: string, model: string, image: ImageAttachmentRef): ImageRequestTarget {

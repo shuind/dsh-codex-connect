@@ -15,6 +15,7 @@ export interface CodexModelCompat {
   readonly supportsMidConvoSystemMessages?: boolean
   readonly supportsMidConvoEffort?: boolean
   readonly supportsMaxOutputTokens?: boolean
+  readonly supportsAudioInput?: boolean
 }
 
 /** One model entry in the native Codex catalog. */

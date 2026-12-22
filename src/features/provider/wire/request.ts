@@ -11,6 +11,7 @@ import type {
 import { requestImageDimensions } from '@deepseek-ai/dsh-attachment'
 import {
   contentHasImage,
+  fileHandleText,
   IMAGE_OFFLOAD_REQUIRED_CODE,
   LlmError,
   offloadedImageText,
@@ -25,6 +26,7 @@ import {
 } from '@deepseek-ai/dsh-llm'
 import type { OpenAICodexReasoningEffort } from '../../../shared/models.ts'
 import { projectOpenAICodexSpeedPayload, type OpenAICodexSpeedMode } from '../../../shared/models.ts'
+import { audioFileRefOfBlock, prepareRequestAudio, type PreparedRequestAudio } from '../../audio/audio-inputs.ts'
 import { expandScopedInput, type NativeCompactionScope } from '../../compaction/checkpoint.ts'
 import { sanitizeSurrogates, serializeAssistantMessageToWireItems } from './replay.ts'
 import type { CodexModelSpec, CodexWirePayload } from './types.ts'
@@ -178,12 +180,34 @@ function serializeUserBlocks(
   blocks: readonly ContentBlock[],
   images: ReadonlyMap<AttachmentId, RequestImageAttachment>,
   resolveImageAccess: ImageAttachmentAccessResolver,
+  audioFiles: ReadonlyMap<string, PreparedRequestAudio>,
+  attachments: AttachmentStore | undefined,
 ): unknown[] {
   const content: unknown[] = []
   for (const block of blocks) {
     if (block.type === 'text') {
       if (block.text.length > 0) {
         content.push({ type: 'input_text', text: sanitizeSurrogates(block.text) })
+        if (attachments !== undefined && audioFiles.size > 0) {
+          const ref = audioFileRefOfBlock(block, attachments)
+          const audio = ref === undefined ? undefined : audioFiles.get(String(ref.attachmentId))
+          if (audio !== undefined) {
+            content.push({
+              type: 'input_audio',
+              audio_url: `data:${audio.mime};base64,${audio.data.toString('base64')}`,
+            })
+          }
+        }
+      }
+    } else if (block.type === 'file') {
+      const handle = fileHandleText(block.attachment, attachments?.fileHostPath(block.attachment))
+      content.push({ type: 'input_text', text: sanitizeSurrogates(handle) })
+      const audio = audioFiles.get(String(block.attachment.attachmentId))
+      if (audio !== undefined) {
+        content.push({
+          type: 'input_audio',
+          audio_url: `data:${audio.mime};base64,${audio.data.toString('base64')}`,
+        })
       }
     } else if (block.type === 'image') {
       const version = images.get(block.attachment.attachmentId)
@@ -290,6 +314,10 @@ export async function buildCodexWirePayload(options: BuildCodexRequestOptions): 
     )
   }
 
+  const audioFiles = model.compat?.supportsAudioInput === true
+    ? await prepareRequestAudio(workingMessages, options.attachments, options.signal)
+    : new Map<string, PreparedRequestAudio>()
+
   // Split leading system prompt into a leading developer input item (NOT top-level instructions)
   // so GPT-6.2+ preserves Prefix Cache across turns.
   const leadingSystemParts: string[] = []
@@ -374,7 +402,7 @@ export async function buildCodexWirePayload(options: BuildCodexRequestOptions): 
     } else if (message.role === 'user') {
       input.push({
         role: 'user',
-        content: serializeUserBlocks(message.content, images, resolveImageAccess),
+        content: serializeUserBlocks(message.content, images, resolveImageAccess, audioFiles, options.attachments),
       })
     } else if (message.role === 'assistant') {
       const assistantItems = serializeAssistantMessageToWireItems(

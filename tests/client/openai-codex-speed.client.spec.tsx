@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -38,41 +38,29 @@ async function backend() {
   return Object.assign(fetch, f)
 }
 
-function openSpeedMenu(view: ReturnType<typeof render>, buttonName: string) {
-  fireEvent.click(view.getByRole('button', { name: buttonName }))
-  return screen.getByRole('menu')
-}
-
-it('renders a compact two-option Standard/Fast menu only for Codex GPT models', async () => {
+it('renders a single-click Standard/Fast toggle button only for Codex GPT models', async () => {
   const fetch = await backend()
   const view = render(<OpenAICodexFastModeToggle directory={directory().store} sessionId="session" t={t} />)
   await waitFor(() => { expect(view.getByRole('button', { name: en.speedMenuStandardTitle })).toHaveProperty('disabled', false) })
   expect(view.container.querySelectorAll('button')).toHaveLength(1)
   const button = view.getByRole('button', { name: en.speedMenuStandardTitle })
-  expect(button.getAttribute('aria-haspopup')).toBe('menu')
+  expect(button.getAttribute('aria-haspopup')).toBeNull()
   expect(button.getAttribute('aria-pressed')).toBe('false')
+  expect(view.container.querySelector('[data-openai-codex-speed-bolt]')?.getAttribute('data-openai-codex-speed-bolt')).toBe('outline')
 
-  const menu = openSpeedMenu(view, en.speedMenuStandardTitle)
-  expect(menu.parentElement).toBe(document.body)
-  expect(menu.getAttribute('data-anchor-side')).toBe('top')
-  expect(menu.getAttribute('data-anchor-align')).toBe('end')
-  const items = within(menu).getAllByRole('menuitemradio')
-  expect(items.map(item => item.getAttribute('data-speed-mode'))).toEqual(['standard', 'fast'])
-  expect(within(menu).getByRole('menuitemradio', { name: 'Standard' }).getAttribute('aria-checked')).toBe('true')
-  expect(within(menu).getByRole('menuitemradio', { name: 'Fast' }).getAttribute('aria-checked')).toBe('false')
-
-  fireEvent.click(within(menu).getByRole('menuitemradio', { name: 'Fast' }))
-  await waitFor(() => { expect(view.getByRole('button', { name: en.speedMenuFastTitle }).getAttribute('aria-pressed')).toBe('true') })
+  fireEvent.click(button)
   expect(screen.queryByRole('menu')).toBeNull()
+  await waitFor(() => { expect(view.getByRole('button', { name: en.speedMenuFastTitle }).getAttribute('aria-pressed')).toBe('true') })
+  expect(view.container.querySelector('[data-openai-codex-speed-bolt]')?.getAttribute('data-openai-codex-speed-bolt')).toBe('filled')
   expect(fetch.registry.isEnabled('session')).toBe(true)
 
-  fireEvent.click(within(openSpeedMenu(view, en.speedMenuFastTitle)).getByRole('menuitemradio', { name: 'Standard' }))
+  fireEvent.click(view.getByRole('button', { name: en.speedMenuFastTitle }))
   await waitFor(() => { expect(view.getByRole('button', { name: en.speedMenuStandardTitle }).getAttribute('aria-pressed')).toBe('false') })
   expect(fetch.registry.isEnabled('session')).toBe(false)
   expect(fetch.mock.calls.filter(([, init]) => init.method === 'POST').map(([, init]) => JSON.parse(String(init.body)).mode)).toEqual(['fast', 'standard'])
 
   view.rerender(<OpenAICodexFastModeToggle directory={directory('gpt-6.2-sol', 'other').store} sessionId="session" t={t} />)
-  expect(view.container.querySelector('[data-openai-codex-speed-menu]')).toBeNull()
+  expect(view.container.querySelector('[data-openai-codex-speed-toggle]')).toBeNull()
 })
 
 it('retains a Fast choice across unmount/remount and across concurrent views', async () => {
@@ -84,44 +72,12 @@ it('retains a Fast choice across unmount/remount and across concurrent views', a
   await waitFor(() => { expect(aView.getByRole('button', { name: en.speedMenuStandardTitle })).toHaveProperty('disabled', false) })
   await waitFor(() => { expect(bView.getByRole('button', { name: en.speedMenuStandardTitle })).toHaveProperty('disabled', false) })
   fireEvent.click(bView.getByRole('button', { name: en.speedMenuStandardTitle }))
-  fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitemradio', { name: 'Fast' }))
   await waitFor(() => { expect(bView.getByRole('button', { name: en.speedMenuFastTitle }).getAttribute('aria-pressed')).toBe('true') })
   await act(async () => { a.unmount() })
   expect(fetch.registry.isEnabled('session')).toBe(true)
   await act(async () => { b.unmount() })
   render(<OpenAICodexFastModeToggle {...props} />)
   await waitFor(() => { expect(screen.getByRole('button', { name: en.speedMenuFastTitle }).getAttribute('aria-pressed')).toBe('true') })
-})
-
-it('supports keyboard navigation (Arrow, Enter, Escape, Tab) and outside pointer close', async () => {
-  const fetch = await backend()
-  const view = render(<OpenAICodexFastModeToggle directory={directory().store} sessionId="session" t={t} />)
-  await waitFor(() => { expect(view.getByRole('button', { name: en.speedMenuStandardTitle })).toBeTruthy() })
-
-  let menu = openSpeedMenu(view, en.speedMenuStandardTitle)
-  fireEvent.keyDown(menu, { key: 'Escape' })
-  expect(screen.queryByRole('menu')).toBeNull()
-
-  openSpeedMenu(view, en.speedMenuStandardTitle)
-  fireEvent.pointerDown(document.body)
-  expect(screen.queryByRole('menu')).toBeNull()
-
-  menu = openSpeedMenu(view, en.speedMenuStandardTitle)
-  const fastRow = within(menu).getByRole('menuitemradio', { name: 'Fast' })
-  fastRow.focus()
-  const tab = createEvent.keyDown(fastRow, { key: 'Tab' })
-  fireEvent(fastRow, tab)
-  expect(screen.queryByRole('menu')).toBeNull()
-  expect(tab.defaultPrevented).toBe(true)
-  expect(document.activeElement).toBe(view.getByRole('button', { name: en.speedMenuStandardTitle }))
-
-  menu = openSpeedMenu(view, en.speedMenuStandardTitle)
-  expect(document.activeElement).toBe(within(menu).getByRole('menuitemradio', { name: 'Standard' }))
-  fireEvent.keyDown(menu, { key: 'ArrowDown' })
-  expect(document.activeElement).toBe(within(menu).getByRole('menuitemradio', { name: 'Fast' }))
-  fireEvent.keyDown(document.activeElement as Element, { key: 'Enter' })
-  await waitFor(() => { expect(view.getByRole('button', { name: en.speedMenuFastTitle }).getAttribute('aria-pressed')).toBe('true') })
-  expect(fetch.mock.calls.filter(([, init]) => init.method === 'POST').map(([, init]) => JSON.parse(String(init.body)).mode)).toEqual(['fast'])
 })
 
 it('recovers an uncertain POST via explicit GET and announces transitions in the live region', async () => {
@@ -131,7 +87,7 @@ it('recovers an uncertain POST via explicit GET and announces transitions in the
   const live = within(view.container).getByRole('status')
   expect(live.textContent).toBe(en.speedLoading)
   await waitFor(() => { expect(live.textContent).toBe(en.speedMenuStandardTitle) })
-  fireEvent.click(within(openSpeedMenu(view, en.speedMenuStandardTitle)).getByRole('menuitemradio', { name: 'Fast' }))
+  fireEvent.click(view.getByRole('button', { name: en.speedMenuStandardTitle }))
   await waitFor(() => { expect(view.getByRole('button', { name: en.speedRecover })).toBeTruthy() })
   fireEvent.click(view.getByRole('button', { name: en.speedRecover }))
   await waitFor(() => { expect(view.getByRole('button', { name: en.speedMenuStandardTitle }).getAttribute('aria-pressed')).toBe('false') })
@@ -162,7 +118,7 @@ it.each([['GET', 'headers'], ['GET', 'body'], ['POST', 'headers'], ['POST', 'bod
     vi.stubGlobal('fetch', fetchMock)
     const view = render(<OpenAICodexFastModeToggle directory={directory().store} sessionId="session" t={t} />)
     await act(async () => {})
-    if (method === 'POST') fireEvent.click(within(openSpeedMenu(view, en.speedMenuStandardTitle)).getByRole('menuitemradio', { name: 'Fast' }))
+    if (method === 'POST') fireEvent.click(view.getByRole('button', { name: en.speedMenuStandardTitle }))
     await act(async () => {})
     await act(async () => { await vi.advanceTimersByTimeAsync(BROWSER_REQUEST_TIMEOUT_MS) })
     expect(signal?.aborted).toBe(true)
@@ -187,7 +143,7 @@ it('aborts an in-flight POST when unmounting or switching sessions', async () =>
   vi.stubGlobal('fetch', fetchMock)
   const view = render(<OpenAICodexFastModeToggle directory={directory().store} sessionId="session" t={t} />)
   await waitFor(() => { expect(view.getByRole('button', { name: en.speedMenuStandardTitle })).toHaveProperty('disabled', false) })
-  fireEvent.click(within(openSpeedMenu(view, en.speedMenuStandardTitle)).getByRole('menuitemradio', { name: 'Fast' }))
+  fireEvent.click(view.getByRole('button', { name: en.speedMenuStandardTitle }))
   await waitFor(() => { expect(postSignal).toBeDefined() })
   await act(async () => { view.unmount() })
   expect(postSignal?.aborted).toBe(true)

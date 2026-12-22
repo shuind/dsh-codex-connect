@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
-import { LlmAdapter } from '@deepseek-ai/dsh-llm'
+import { AttachmentId } from '@deepseek-ai/dsh-attachment'
+import { LlmAdapter, offloadedImageText, requestImageHandleText, textOnlyImageText } from '@deepseek-ai/dsh-llm'
+import type { ImageBlock } from '@deepseek-ai/dsh-llm'
+import { createOpenAICodexImageRequestPricing, estimateCodexImageVisualTokens } from '../../src/features/images/inputs/pricing.ts'
 import {
   codexBaselineModels,
   createOpenAICodexAdapter,
@@ -191,5 +194,55 @@ describe('context-window overrides', () => {
   it('reports unknown catalog ids instead of silently ignoring the override', () => {
     expect(() => withOpenAICodexContextWindowOverrides(codexBaselineModels(), { 'misspelled-model': 300_000 }))
       .toThrow('unknown model id "misspelled-model"')
+  })
+
+  it('prices retained, offloaded, and text-only image occurrences synchronously for DSH token metering', () => {
+    const adapter = createOpenAICodexAdapter({} as OpenAICodexCredentialStore, () => undefined)
+    expect(adapter.imageRequestPricing('other-provider', 'gpt-6.3-astra')).toBeUndefined()
+    expect(adapter.imageRequestPricing(OPENAI_CODEX_PROVIDER, 'unknown-model')).toBeUndefined()
+
+    const pricing = adapter.imageRequestPricing(OPENAI_CODEX_PROVIDER, 'gpt-6.3-astra')
+    expect(pricing).toBeDefined()
+    const retained: ImageBlock = {
+      type: 'image',
+      attachment: {
+        attachmentId: AttachmentId(`sha256:${'1'.repeat(64)}`),
+        name: 'screen.png',
+        mediaType: 'image/png',
+        bytes: 120_000,
+        width: 1024,
+        height: 1024,
+      },
+    }
+    const offloaded: ImageBlock = {
+      type: 'image',
+      attachment: {
+        attachmentId: AttachmentId(`sha256:${'2'.repeat(64)}`),
+        name: 'old.png',
+        mediaType: 'image/png',
+        bytes: 80_000,
+        width: 512,
+        height: 512,
+      },
+      offloaded: true,
+    }
+    const prices = pricing!.priceImages([retained, offloaded])
+    expect(prices).toEqual([
+      {
+        visualTokens: 765,
+        text: requestImageHandleText(retained.attachment, { width: 1024, height: 1024 }, undefined),
+      },
+      {
+        visualTokens: 0,
+        text: offloadedImageText(offloaded.attachment, undefined),
+      },
+    ])
+    expect(estimateCodexImageVisualTokens(512, 512)).toBe(255)
+    expect(estimateCodexImageVisualTokens(4096, 2048)).toBe(1105)
+
+    const textOnly = createOpenAICodexImageRequestPricing(false, OPENAI_CODEX_REQUEST_IMAGE_PIXEL_BUDGET)
+    expect(textOnly.priceImages([retained])).toEqual([
+      { visualTokens: 0, text: textOnlyImageText(retained.attachment) },
+    ])
   })
 })

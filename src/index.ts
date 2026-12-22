@@ -41,7 +41,7 @@ import { assertOpenAICodexContextWindowOverrides, createOpenAICodexAdapter, open
 import { resolveOpenAICodexModelCatalog } from './features/provider/model-discovery.ts'
 import { registerOpenAICodexModelCatalogRoute } from './features/provider/model-routes.ts'
 import { createConversationSpeedRegistry } from './features/provider/speed/conversation-speed.ts'
-import { registerOpenAICodexFastModeDefaults } from './features/provider/speed/fast-mode-defaults.ts'
+import { createTopLevelSpeedPreference, registerOpenAICodexFastModeDefaults } from './features/provider/speed/fast-mode-defaults.ts'
 import { OpenAICodexQuotaState } from './features/quota/state.ts'
 import { OpenAICodexSearchProvider } from './features/search/provider.ts'
 import { selectOpenAICodexSearchRoute } from './features/search/route-override.ts'
@@ -208,7 +208,12 @@ export function apply(ctx: Context, config: Config | VolatileConfig): void {
   const trustedOrigins = new OpenAICodexTrustedOriginsStore(
     join(dirname(credentials.filename), OPENAI_CODEX_TRUSTED_ORIGINS_FILENAME),
   )
-  const fastMode = createConversationSpeedRegistry(ctx)
+  const speedPreference = createTopLevelSpeedPreference(
+    ctx,
+    () => resolveOpenAICodexSettings(current()),
+    () => { fastMode.invalidateUntouchedControls() },
+  )
+  const fastMode = createConversationSpeedRegistry(ctx, speedPreference.isFast)
   registerOpenAICodexFastModeDefaults(
     ctx,
     fastMode,
@@ -256,6 +261,7 @@ export function apply(ctx: Context, config: Config | VolatileConfig): void {
       configValue(config.oauthTimeoutMs) ?? OPENAI_CODEX_AUTHORIZATION_TIMEOUT_MS,
       quota,
       () => { adapter.retireConnections() },
+      (sessionId, mode) => speedPreference.rememberSelection(sessionId, mode),
     )
     registerOpenAICodexOriginalImageRoute(webCtx, trustedOrigins, imageAssets)
   })
@@ -361,7 +367,8 @@ export function apply(ctx: Context, config: Config | VolatileConfig): void {
   }, 'dsh-codex-connect: optional capability lifecycle')
 
   ctx.on('loader/volatile-update', () => {
-    quota.invalidate()
+    speedPreference.syncFromConfig()
+    if (!speedPreference.isPersisting()) quota.invalidate()
     scheduleCapabilities()
   })
   ctx.inject(['settings'], settingsCtx => {

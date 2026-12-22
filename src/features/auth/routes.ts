@@ -14,6 +14,7 @@ import {
   publicAuthError as safeMessage,
 } from '../../shared/auth.ts'
 import { OPENAI_CODEX_FAST_MODE_PATH, OPENAI_CODEX_SPEED_MODE_PATH, isOpenAICodexSpeedMode } from '../../shared/models.ts'
+import type { OpenAICodexSpeedMode } from '../../shared/models.ts'
 import {
   harnessHttpRejection,
   isJsonContentType,
@@ -114,6 +115,7 @@ export function registerOpenAICodexAuthRoutes(
   authorizationTimeoutMs?: number,
   quotaState?: OpenAICodexQuotaState,
   onAccountChanged?: () => void,
+  onSpeedSelected?: (sessionId: string, mode: OpenAICodexSpeedMode) => void | Promise<void>,
 ): void {
   const storedFilename = (store as OpenAICodexCredentialStore & { filename?: unknown }).filename
   const fastMode = fastModeOverride ?? createConversationSpeedRegistry(ctx)
@@ -257,6 +259,7 @@ export function registerOpenAICodexAuthRoutes(
           const body = fastModeBody(await readSmallJsonBody(req))
           if (body === undefined) return json(res, 400, { error: 'invalid input' })
           fastMode.set(body.sessionId, body.enabled)
+          await onSpeedSelected?.(body.sessionId, body.enabled ? 'fast' : 'standard')
           return json(res, 200, { enabled: fastMode.isEnabled(body.sessionId) })
         } catch (error: unknown) {
           return json(res, error instanceof RangeError ? 413 : 400, {
@@ -298,7 +301,9 @@ export function registerOpenAICodexAuthRoutes(
             || !modelId(model) || !isOpenAICodexSpeedMode(mode) || !Number.isSafeInteger(revision) || Number(revision) < 0) {
             return json(res, 400, { error: 'invalid input' })
           }
-          return json(res, 200, fastMode.selectSpeed(sessionId, await scoped(sessionId, model), generation, Number(revision), mode))
+          const next = fastMode.selectSpeed(sessionId, await scoped(sessionId, model), generation, Number(revision), mode)
+          await onSpeedSelected?.(sessionId, mode)
+          return json(res, 200, next)
         } catch (error: unknown) {
           if (error instanceof RangeError) return json(res, 413, { error: 'request body too large' })
           if (error instanceof TypeError) {

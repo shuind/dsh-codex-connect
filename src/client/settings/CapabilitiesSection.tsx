@@ -26,7 +26,7 @@ export interface CapabilitiesSectionProps {
     field: Key,
     value: OpenAICodexSettingsConfig[Key],
   ) => void
-  onToggleFastDefault: (target: 'session' | 'subagent', enabled: boolean) => void
+  onToggleSubagentFastDefault: (enabled: boolean) => void
 }
 
 const BROWSECOMP_ENTRIES = [
@@ -53,9 +53,8 @@ export function CapabilitiesSection({
   validImageModelHint,
   t,
   onUpdate,
-  onToggleFastDefault,
+  onToggleSubagentFastDefault,
 }: CapabilitiesSectionProps) {
-  const sessionFast = (draft.newSessionSpeedMode ?? (draft.enableNewSessionFastMode ? 'fast' : 'standard')) === 'fast'
   const subagentFast = (draft.newSubagentSpeedMode ?? (draft.enableNewSubagentFastMode ? 'fast' : 'standard')) === 'fast'
   const activeSearchModel = draft.searchModel.trim()
 
@@ -87,18 +86,6 @@ export function CapabilitiesSection({
         </div>
         <label className="cc-row" style={{ cursor: 'pointer' }}>
           <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-            <span style={labelStyle}>{t('enableNewSessionFastMode')}</span>
-            <span style={bodyStyle}>{t('enableNewSessionFastModeHelp')}</span>
-          </span>
-          <input
-            type="checkbox"
-            className="cc-switch"
-            checked={sessionFast}
-            onChange={event => { onToggleFastDefault('session', event.currentTarget.checked) }}
-          />
-        </label>
-        <label className="cc-row" style={{ cursor: 'pointer' }}>
-          <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
             <span style={labelStyle}>{t('enableNewSubagentFastMode')}</span>
             <span style={bodyStyle}>{t('enableNewSubagentFastModeHelp')}</span>
           </span>
@@ -106,7 +93,7 @@ export function CapabilitiesSection({
             type="checkbox"
             className="cc-switch"
             checked={subagentFast}
-            onChange={event => { onToggleFastDefault('subagent', event.currentTarget.checked) }}
+            onChange={event => { onToggleSubagentFastDefault(event.currentTarget.checked) }}
           />
         </label>
       </div>

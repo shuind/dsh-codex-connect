@@ -34,6 +34,23 @@ describe('OpenAI Codex Fast Mode registry', () => {
     expect(() => registry.set('', true)).toThrow(TypeError)
     expect(() => registry.set('x'.repeat(OPENAI_CODEX_FAST_MODE_MAX_SESSION_ID_LENGTH + 1), true)).toThrow(TypeError)
   })
+
+  it('inherits a live default for untouched sessions while retaining explicit false overrides', () => {
+    let defaultFast = false
+    const registry = new FastModeRegistry(4, () => defaultFast)
+    expect(registry.hasDefaultProvider).toBe(true)
+    expect(registry.isEnabled('untouched')).toBe(false)
+    defaultFast = true
+    expect(registry.isEnabled('untouched')).toBe(true)
+    expect(registry.hasExplicit('untouched')).toBe(false)
+    registry.set('subagent', false)
+    expect(registry.hasExplicit('subagent')).toBe(true)
+    expect(registry.isEnabled('subagent')).toBe(false)
+    defaultFast = false
+    expect(registry.isEnabled('untouched')).toBe(false)
+    registry.set('pinned-on', true)
+    expect(registry.isEnabled('pinned-on')).toBe(true)
+  })
 })
 
 describe('OpenAI Codex Fast Mode wire projection', () => {
