@@ -1,10 +1,11 @@
 /** Account status, multi-account controls, OAuth feedback, and color-coded quota bars. */
 
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { OpenAICodexUsage } from '../../shared/auth.ts'
 import type { OpenAICodexAccountStore, AccountSnapshot, AccountStatus } from '../shared/account-store.ts'
 import { isOfficialDesktopShell } from '../shared/browser-launch.ts'
+import { writeClipboardText } from '../shared/clipboard.ts'
 import type { OpenAICodexSettingsKey } from '../locales/index.ts'
 import {
   activeBadgeStyle,
@@ -350,8 +351,28 @@ export function AccountFeedback({ t, snapshot, store }: {
   const { status, loginUrl, operationError } = snapshot
   const [copied, setCopied] = useState(false)
   const [copyFailed, setCopyFailed] = useState(false)
+  const [loginCopied, setLoginCopied] = useState(false)
+  const [loginCopyFailed, setLoginCopyFailed] = useState(false)
+  const loginCopyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const desktop = isOfficialDesktopShell()
   const trustedOriginCommand = desktop ? undefined : `dsh plugin --profile web exec @shuind/dsh-codex-connect trust-origin ${window.location.origin}`
+
+  useEffect(() => {
+    setLoginCopied(false)
+    setLoginCopyFailed(false)
+  }, [loginUrl])
+
+  useEffect(() => () => {
+    if (loginCopyTimer.current !== undefined) clearTimeout(loginCopyTimer.current)
+  }, [])
+
+  const copyLoginUrl = async (url: string): Promise<void> => {
+    if (loginCopyTimer.current !== undefined) clearTimeout(loginCopyTimer.current)
+    const ok = await writeClipboardText(url)
+    setLoginCopyFailed(!ok)
+    setLoginCopied(ok)
+    if (ok) loginCopyTimer.current = setTimeout(() => { setLoginCopied(false) }, 2000)
+  }
 
   const copyTrustedOriginCommand = async (): Promise<void> => {
     if (trustedOriginCommand === undefined) return
@@ -378,6 +399,17 @@ export function AccountFeedback({ t, snapshot, store }: {
         >
           {t('openLoginInBrowser')}
         </a>}
+        {loginUrl === undefined ? null : <>
+          <button type="button" className="cc-btn" onClick={() => { void copyLoginUrl(loginUrl) }}>
+            {loginCopied ? t('loginUrlCopied') : t('copyLoginUrl')}
+          </button>
+          {loginCopyFailed ? <>
+            <span style={errorStyle}>{t('loginUrlCopyFailed')}</span>
+            <input type="text" readOnly className="cc-input" value={loginUrl} aria-label={t('copyLoginUrl')}
+              style={{ flexBasis: '100%', fontSize: 12, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}
+              onFocus={event => { event.currentTarget.select() }} />
+          </> : null}
+        </>}
         {snapshot.operation.kind === 'waiting-authorization' && !snapshot.busy
           ? <ManualCallbackForm key={snapshot.authorizationRevision ?? 0} t={t} store={store} /> : null}
       </div>

@@ -197,6 +197,41 @@ describe('OpenAI Codex Plugin configuration card', () => {
     expect(fetchMock.mock.calls.map(([input]) => requestPath(input))).toEqual([OPENAI_CODEX_AUTH_STATUS_PATH, OPENAI_CODEX_AUTH_LOGIN_PATH])
   })
 
+  it('copies the sign-in URL with a clipboard fallback for iframe or non-HTTPS pages', async () => {
+    const fetchMock = vi.fn(async (input: string | URL | Request): Promise<Response> => {
+      const path = requestPath(input)
+      if (path === OPENAI_CODEX_AUTH_STATUS_PATH) return json({ status: 'signed-out' })
+      expect(path).toBe(OPENAI_CODEX_AUTH_LOGIN_PATH)
+      return json({ url: 'https://auth.openai.com/authorize?client_id=test' })
+    })
+    const writeText = vi.fn(async (_value: string): Promise<void> => { throw new Error('blocked by iframe permissions') })
+    const execCommand = vi.fn((_command: string): boolean => true)
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand })
+    vi.spyOn(window, 'open').mockReturnValue(null)
+
+    try {
+      render(<OpenAICodexSettings t={t} embedded />)
+      fireEvent.click(await screen.findByRole('button', { name: en.login }))
+
+      const url = 'https://auth.openai.com/authorize?client_id=test'
+      fireEvent.click(await screen.findByRole('button', { name: en.copyLoginUrl }))
+      await waitFor(() => { expect(writeText).toHaveBeenCalledWith(url) })
+      await waitFor(() => { expect(execCommand).toHaveBeenCalledWith('copy') })
+      expect(await screen.findByRole('button', { name: en.loginUrlCopied })).toBeTruthy()
+      expect(screen.queryByDisplayValue(url)).toBeNull()
+
+      // Both methods fail: surface a selectable manual-copy input.
+      execCommand.mockReturnValue(false)
+      fireEvent.click(screen.getByRole('button', { name: en.loginUrlCopied }))
+      expect(await screen.findByDisplayValue(url)).toBeTruthy()
+      expect(screen.getByText(en.loginUrlCopyFailed)).toBeTruthy()
+    } finally {
+      Reflect.deleteProperty(document, 'execCommand')
+    }
+  })
+
   it('closes the popup and surfaces a failed login request', async () => {
     const fetchMock = vi.fn(async (input: string | URL | Request): Promise<Response> => {
       const path = requestPath(input)

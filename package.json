@@ -2,7 +2,7 @@
   "name": "@shuind/dsh-codex-connect",
   "displayName": "Codex Connect",
   "description": "ChatGPT OAuth and Codex models for DeepSeek Harness.",
-  "version": "0.2.13",
+  "version": "0.2.14",
   "author": "shuind",
   "contributors": [
     "Frank Song (original dsh-codex-connect author)",
@@ -31,7 +31,7 @@
   "type": "module",
   "engines": {
     "node": "^24.22.3 || >=26.13.1",
-    "dsh": ">=0.3.0-rc.1 <=0.3.0-rc.4"
+    "dsh": ">=0.3.0-rc.1 <=0.3.0-rc.5"
   },
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
