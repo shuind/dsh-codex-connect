@@ -24,8 +24,8 @@ dsh plugin --profile web add @shuind/dsh-codex-connect
 
 ### 授权登录
 
-1. 打开 **设置 → 模型 → Openai-Codex → 授权**（或 **设置 → Codex Connect**），在浏览器中完成 ChatGPT 登录。
-2. 远程浏览器无法直连 `localhost` 回调端口时，可展开页面中的回调 URL 表单粘贴完整跳转地址完成授权；也可以在主机终端运行 `dsh-codex-connect login`。
+1. 打开 **设置 → 模型 → Openai-Codex → 授权**（或 **设置 → Codex Connect**），在浏览器中完成 ChatGPT 登录。通过 SSH 或 iframe 使用时，如果登录页没有自动打开，点击 **复制登录链接**，在本机浏览器中打开。若自动复制失败，可从出现的文本框手动复制。
+2. 登录后若浏览器无法连接 `localhost`，请复制地址栏中的完整回调 URL，回到 DSH 点击 **使用回调 URL 完成授权** 并粘贴提交。回调 URL 包含临时凭据，请勿分享。也可以在主机终端运行 `dsh-codex-connect login`。
 3. OAuth 凭据独立保存在 `$DSH_HOME/.openai-codex-auth.json`，不会读写 `~/.codex/auth.json`；安装插件不会改动原有默认模型或搜索路由。
 
 ## 界面预览

@@ -4,6 +4,7 @@
 
 - **适配 DeepSeek Harness `0.3.0-rc.5`（兼容 `0.3.0-rc.1`–`0.3.0-rc.5`）**：
   - 将宿主兼容范围扩展为 `engines.dsh: >=0.3.0-rc.1 <=0.3.0-rc.5`，全部 `@deepseek-ai/dsh-*` 开发依赖与锁文件升级至 `0.3.0-rc.5`，`@deepseek-ai/schemastery` 对齐 `~3.20.1`，同步更新文档与范围单测。
+- **支持复制登录链接**（感谢 @jasonbu 的 [PR #1](https://github.com/shuind/dsh-codex-connect/pull/1)）：通过 SSH 或 iframe 使用时，即使弹窗被拦截或跳转失败，也能复制链接到本机浏览器登录。剪贴板不可用时可手动复制。
 
 ## 0.2.13 (2026-12-22)
 

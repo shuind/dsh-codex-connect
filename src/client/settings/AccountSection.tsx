@@ -1,6 +1,6 @@
 /** Account status, multi-account controls, OAuth feedback, and color-coded quota bars. */
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { OpenAICodexUsage } from '../../shared/auth.ts'
 import type { OpenAICodexAccountStore, AccountSnapshot, AccountStatus } from '../shared/account-store.ts'
@@ -351,27 +351,29 @@ export function AccountFeedback({ t, snapshot, store }: {
   const { status, loginUrl, operationError } = snapshot
   const [copied, setCopied] = useState(false)
   const [copyFailed, setCopyFailed] = useState(false)
-  const [loginCopied, setLoginCopied] = useState(false)
-  const [loginCopyFailed, setLoginCopyFailed] = useState(false)
-  const loginCopyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const [loginCopy, setLoginCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const loginCopyRequest = useRef<AbortController | null>(null)
   const desktop = isOfficialDesktopShell()
   const trustedOriginCommand = desktop ? undefined : `dsh plugin --profile web exec @shuind/dsh-codex-connect trust-origin ${window.location.origin}`
 
-  useEffect(() => {
-    setLoginCopied(false)
-    setLoginCopyFailed(false)
+  // A clipboard permission prompt can outlive the authorization that opened it.
+  useLayoutEffect(() => {
+    setLoginCopy('idle')
+    return () => { loginCopyRequest.current?.abort() }
   }, [loginUrl])
 
-  useEffect(() => () => {
-    if (loginCopyTimer.current !== undefined) clearTimeout(loginCopyTimer.current)
-  }, [])
-
   const copyLoginUrl = async (url: string): Promise<void> => {
-    if (loginCopyTimer.current !== undefined) clearTimeout(loginCopyTimer.current)
-    const ok = await writeClipboardText(url)
-    setLoginCopyFailed(!ok)
-    setLoginCopied(ok)
-    if (ok) loginCopyTimer.current = setTimeout(() => { setLoginCopied(false) }, 2000)
+    loginCopyRequest.current?.abort()
+    const request = new AbortController()
+    loginCopyRequest.current = request
+    setLoginCopy('idle')
+    const ok = await writeClipboardText(url, request.signal)
+    if (request.signal.aborted) return
+    setLoginCopy(ok ? 'copied' : 'failed')
+    if (ok) {
+      const timer = setTimeout(() => { setLoginCopy('idle') }, 2000)
+      request.signal.addEventListener('abort', () => { clearTimeout(timer) }, { once: true })
+    }
   }
 
   const copyTrustedOriginCommand = async (): Promise<void> => {
@@ -401,9 +403,9 @@ export function AccountFeedback({ t, snapshot, store }: {
         </a>}
         {loginUrl === undefined ? null : <>
           <button type="button" className="cc-btn" onClick={() => { void copyLoginUrl(loginUrl) }}>
-            {loginCopied ? t('loginUrlCopied') : t('copyLoginUrl')}
+            {loginCopy === 'copied' ? t('loginUrlCopied') : t('copyLoginUrl')}
           </button>
-          {loginCopyFailed ? <>
+          {loginCopy === 'failed' ? <>
             <span style={errorStyle}>{t('loginUrlCopyFailed')}</span>
             <input type="text" readOnly className="cc-input" value={loginUrl} aria-label={t('copyLoginUrl')}
               style={{ flexBasis: '100%', fontSize: 12, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}

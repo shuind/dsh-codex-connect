@@ -13,6 +13,7 @@ import { DEFAULT_OPENAI_CODEX_SETTINGS } from '../../src/shared/settings.ts'
 import type { OpenAICodexSettingsConfig } from '../../src/shared/settings.ts'
 import {
   OPENAI_CODEX_AUTH_ACCOUNTS_PATH,
+  OPENAI_CODEX_AUTH_CANCEL_PATH,
   OPENAI_CODEX_AUTH_LOGIN_PATH,
   OPENAI_CODEX_AUTH_LOGOUT_PATH,
   OPENAI_CODEX_AUTH_STATUS_PATH,
@@ -197,6 +198,23 @@ describe('OpenAI Codex Plugin configuration card', () => {
     expect(fetchMock.mock.calls.map(([input]) => requestPath(input))).toEqual([OPENAI_CODEX_AUTH_STATUS_PATH, OPENAI_CODEX_AUTH_LOGIN_PATH])
   })
 
+  it.each(['open', 'navigate'] as const)('keeps manual sign-in available if the popup cannot %s', async failure => {
+    const url = 'https://auth.openai.com/authorize'
+    vi.stubGlobal('fetch', async (path: string) => path === OPENAI_CODEX_AUTH_LOGIN_PATH
+      ? json({ url }) : json({ status: 'signed-out' }))
+    const { popup, replace, close } = popupFixture()
+    const denied = () => { throw new DOMException('Blocked by iframe', 'SecurityError') }
+    vi.spyOn(window, 'open').mockImplementation(() => failure === 'open' ? denied() : popup)
+    replace.mockImplementation(denied)
+
+    render(<OpenAICodexSettings t={t} embedded />)
+    fireEvent.click(await screen.findByRole('button', { name: en.login }))
+    if (failure === 'navigate') await waitFor(() => { expect(close).toHaveBeenCalledOnce() })
+    expect((await screen.findByRole('link', { name: en.openLoginInBrowser })).getAttribute('href')).toBe(url)
+    expect(screen.getByRole('button', { name: en.copyLoginUrl })).toBeTruthy()
+    expect(screen.getByRole('button', { name: en.manualCallbackToggle })).toBeTruthy()
+  })
+
   it('copies the sign-in URL with a clipboard fallback for iframe or non-HTTPS pages', async () => {
     const fetchMock = vi.fn(async (input: string | URL | Request): Promise<Response> => {
       const path = requestPath(input)
@@ -227,6 +245,44 @@ describe('OpenAI Codex Plugin configuration card', () => {
       fireEvent.click(screen.getByRole('button', { name: en.loginUrlCopied }))
       expect(await screen.findByDisplayValue(url)).toBeTruthy()
       expect(screen.getByText(en.loginUrlCopyFailed)).toBeTruthy()
+    } finally {
+      Reflect.deleteProperty(document, 'execCommand')
+    }
+  })
+
+  it.each(['resolve', 'reject'] as const)('ignores a late clipboard %s after starting a new authorization', async outcome => {
+    const first = 'https://auth.openai.com/authorize?state=first'
+    const second = 'https://auth.openai.com/authorize?state=second'
+    let url = first
+    vi.stubGlobal('fetch', async (path: string) => {
+      if (path === OPENAI_CODEX_AUTH_LOGIN_PATH) return json({ url })
+      if (path === OPENAI_CODEX_AUTH_CANCEL_PATH) url = second
+      return json({ status: 'signed-out' })
+    })
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    const pending = Promise.withResolvers<void>()
+    const writeText = vi.fn(async (_url: string) => {}).mockReturnValueOnce(pending.promise)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const execCommand = vi.fn(() => true)
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand })
+    try {
+      render(<OpenAICodexSettings t={t} embedded />)
+      fireEvent.click(await screen.findByRole('button', { name: en.login }))
+      fireEvent.click(await screen.findByRole('button', { name: en.copyLoginUrl }))
+      expect(writeText).toHaveBeenCalledWith(first)
+      fireEvent.click(screen.getByRole('button', { name: en.cancelSignIn }))
+      fireEvent.click(await screen.findByRole('button', { name: en.login }))
+      expect((await screen.findByRole('link', { name: en.openLoginInBrowser })).getAttribute('href')).toBe(second)
+
+      await act(async () => {
+        if (outcome === 'resolve') pending.resolve()
+        else pending.reject(new Error('Permission denied'))
+      })
+      expect(execCommand).not.toHaveBeenCalled()
+      expect(screen.queryByText(en.loginUrlCopyFailed)).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: en.copyLoginUrl }))
+      expect(await screen.findByRole('button', { name: en.loginUrlCopied })).toBeTruthy()
+      expect(writeText).toHaveBeenLastCalledWith(second)
     } finally {
       Reflect.deleteProperty(document, 'execCommand')
     }

@@ -1,7 +1,7 @@
 /** Shared, in-memory OAuth UI state. No token or browser storage is used here. */
 import type { OpenAICodexUsage } from '../../shared/auth.ts'
 import { BrowserRequestTimeoutError, requestJson } from './request-json.ts'
-import { isOfficialDesktopShell } from './browser-launch.ts'
+import { closeSignInPopup, isOfficialDesktopShell, openSignInPopup } from './browser-launch.ts'
 import {
   OPENAI_CODEX_AUTH_ACCOUNTS_PATH,
   OPENAI_CODEX_AUTH_CANCEL_PATH,
@@ -303,25 +303,27 @@ export class OpenAICodexAccountStore {
     this.stopPolling()
     const desktop = isOfficialDesktopShell()
     // Desktop rejects blank windows; Web must preopen while the user gesture is active.
-    const popup = desktop ? null : window.open('about:blank', '_blank')
+    const popup = desktop ? null : openSignInPopup()
     this.popup = popup
-    if (popup !== null) popup.opener = null
     const retained = this.snapshot.status.status === 'signed-in' || this.snapshot.status.status === 'reauth-required'
       ? this.snapshot.status : { status: 'signing-in' } as const
     this.publish({ status: retained, busy: true, accounts: this.snapshot.accounts, operation: { kind: 'starting-authorization' }, authorizationRevision: (this.snapshot.authorizationRevision ?? 0) + 1 })
     try {
       const challenge = parseChallenge(await this.request(OPENAI_CODEX_AUTH_LOGIN_PATH, 'POST'))
-      if (this.disposed) { popup?.close(); return }
-      if (desktop) {
-        // Electron opens HTTPS externally and returns null, not a retained Window.
-        try { window.open(challenge.url, '_blank', 'noopener,noreferrer') } catch { /* Keep the manual link below. */ }
-      } else if (popup !== null) popup.location.replace(challenge.url)
+      if (this.disposed) return
+      // Browser launch is optional: a valid challenge still supports manual sign-in.
+      try {
+        if (desktop) window.open(challenge.url, '_blank', 'noopener,noreferrer')
+        else popup?.location.replace(challenge.url)
+      } catch {
+        closeSignInPopup(popup)
+      }
       this.publish({
         status: retained, busy: false, accounts: this.snapshot.accounts,
         operation: { kind: 'waiting-authorization' }, loginUrl: challenge.url,
       })
     } catch (error: unknown) {
-      popup?.close()
+      closeSignInPopup(popup)
       this.publish(this.snapshot.accounts.length === 0
         ? { status: this.failure(error), busy: false, accounts: [], operation: { kind: 'idle' } }
         : { status: retained, busy: false, accounts: this.snapshot.accounts, operation: { kind: 'idle' }, operationError: this.errorMessage(error) })
@@ -445,7 +447,7 @@ export class OpenAICodexAccountStore {
     this.disposed = true
     this.lifetime.abort()
     this.stopPolling()
-    this.popup?.close()
+    closeSignInPopup(this.popup)
     this.popup = null
     this.listeners.clear()
     this.snapshot = { status: { status: 'loading' }, busy: false, accounts: [], operation: { kind: 'idle' } }

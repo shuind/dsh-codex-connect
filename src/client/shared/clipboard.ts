@@ -1,14 +1,16 @@
 /** Write text to the clipboard, with a fallback for iframes and non-HTTPS pages. */
-export async function writeClipboardText(text: string): Promise<boolean> {
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText !== undefined) {
-    try {
+export async function writeClipboardText(text: string, signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return false
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText !== undefined) {
       await navigator.clipboard.writeText(text)
       return true
-    } catch {
-      // Clipboard API can be denied by iframe permissions policy or permissions; try fallback below.
     }
+  } catch {
+    // Clipboard API can be denied by iframe permissions policy or permissions; try fallback below.
   }
-  if (typeof document === 'undefined' || document.body === null) return false
+  // A delayed rejection must not copy an expired link over a newer one.
+  if (signal?.aborted || typeof document === 'undefined' || document.body === null) return false
   const textarea = document.createElement('textarea')
   textarea.value = text
   textarea.readOnly = true
