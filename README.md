@@ -6,7 +6,7 @@
 
 > **互斥说明**：本包与原版 `dsh-codex-connect` 注册同一个 `openai-codex` 模型提供方（`id: llm-openai-codex`），**不能同时安装**。
 
-当前版本 `0.2.13` 适配 **DeepSeek Harness `0.3.0-rc.1`–`0.3.0-rc.4`**（`engines.dsh: >=0.3.0-rc.1 <=0.3.0-rc.4`，已在 `0.3.0-rc.4` 上完整验证）。
+当前版本 `0.2.14` 适配 **DeepSeek Harness `0.3.0-rc.1`–`0.3.0-rc.5`**（`engines.dsh: >=0.3.0-rc.1 <=0.3.0-rc.5`，已在 `0.3.0-rc.5` 上完整验证）。
 
 ## 安装
 
