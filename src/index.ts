@@ -5,14 +5,14 @@
  */
 
 import './features/provider/message-source.ts'
-import type { Context, Fiber } from '@deepseek-ai/cordis'
+import { Service, type Context, type Fiber } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
 import type {} from '@deepseek-ai/dsh-attachment'
-import type {} from '@deepseek-ai/dsh-agent'
-import type {} from '@deepseek-ai/dsh-session'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-web'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-host-webserver'
@@ -53,6 +53,23 @@ declare module '@deepseek-ai/cordis' {
   interface Context {
     /** Host-only image transport owned by the Codex Connect core fiber. */
     openaiCodexTransport: OpenAICodexTransportV1
+    /** Opt-in for an in-memory observer with the same prefix as its live parent. */
+    openaiCodexForkCache: OpenAICodexForkCache
+  }
+}
+
+/** Only the creator of a live, seeded fork opts it in. A name or a parent header alone never opts in. */
+class OpenAICodexForkCache extends Service {
+  constructor(ctx: Context, private readonly link: (child: SessionId, parent: SessionId) => () => void) {
+    super(ctx, 'openaiCodexForkCache')
+  }
+
+  attach(observer: Agent, parent: Agent): void {
+    const agents = this.ctx.get('agents')
+    const header = observer.session.header
+    if (observer === parent || header.origin !== 'subagent' || !header.isSeeded || header.parentSession !== parent.id
+      || agents?.get(observer.id) !== observer || agents.get(parent.id) !== parent) return
+    observer.ctx.effect(() => this.link(observer.id, parent.id), 'codex: observer cache affinity')
   }
 }
 
@@ -230,8 +247,10 @@ export function apply(ctx: Context, config: Config | VolatileConfig): void {
     () => resolveOpenAICodexSettings(current()).imageModelHint,
     backendRequests,
   )
+  const forkParents = new Map<SessionId, SessionId>()
   const adapter = createOpenAICodexAdapter(credentials, () => ctx.get('attachments'), {
     fastMode,
+    forkParent: id => forkParents.get(id),
     visibleModelIds: () => resolveOpenAICodexSettings(current()).models,
     contextWindowOverrides: () => resolveOpenAICodexSettings(current()).contextWindowOverrides,
     nativeCompactionEnabled: () => resolveOpenAICodexSettings(current()).enableNativeCompaction,
@@ -240,6 +259,13 @@ export function apply(ctx: Context, config: Config | VolatileConfig): void {
     retryPolicyConfig: config.retryPolicy,
     resolveReasoningEffort: () => resolveOpenAICodexSettings(current()).reasoningEffort,
     resolveTransport: () => resolveOpenAICodexSettings(current()).transport,
+  })
+  new OpenAICodexForkCache(ctx, (child, parent) => {
+    forkParents.set(child, parent)
+    return () => {
+      forkParents.delete(child)
+      adapter.releaseFork(child)
+    }
   })
   ctx.effect(() => () => adapter.dispose(), 'dsh-codex-connect: websocket pool lifecycle')
   ctx.llm.registerAdapter([OPENAI_CODEX_PROVIDER], adapter)

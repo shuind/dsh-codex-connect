@@ -26,6 +26,8 @@ export interface StreamCodexResponsesOptions {
   readonly transport: CodexTransportMode
   readonly pool: CodexWebSocketPool
   readonly sessionId?: string
+  /** Cache affinity only. Pool, diagnostics, retries and fallback always belong to sessionId. */
+  readonly wireSessionId?: string
   readonly providerThinkingLevel?: string
   readonly extraHeaders?: Readonly<Record<string, string>>
   readonly signal?: AbortSignal
@@ -130,6 +132,7 @@ export async function* streamCodexResponses(options: StreamCodexResponsesOptions
           payload,
           credentials,
           ...(sessionId === undefined ? {} : { sessionId }),
+          ...(options.wireSessionId === undefined ? {} : { wireSessionId: options.wireSessionId }),
           ...(extraHeaders === undefined ? {} : { extraHeaders }),
           useDeltaContinuation: !resetContinuationOnce,
           ...(signal === undefined ? {} : { signal }),
@@ -209,6 +212,7 @@ export async function* streamCodexResponses(options: StreamCodexResponsesOptions
         payload,
         credentials,
         ...(sessionId === undefined ? {} : { sessionId }),
+        ...(options.wireSessionId === undefined ? {} : { wireSessionId: options.wireSessionId }),
         ...(extraHeaders === undefined ? {} : { extraHeaders }),
         ...(signal === undefined ? {} : { signal }),
         ...(fetchImpl === undefined ? {} : { fetchImpl }),

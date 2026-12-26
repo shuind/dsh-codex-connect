@@ -52,6 +52,7 @@ export interface CodexWebSocketTurnOptions {
   readonly payload: CodexWirePayload
   readonly credentials: CodexRequestCredentials
   readonly sessionId?: string
+  readonly wireSessionId?: string
   readonly extraHeaders?: Readonly<Record<string, string>>
   readonly useDeltaContinuation?: boolean
   readonly signal?: AbortSignal
@@ -133,6 +134,12 @@ export class CodexWebSocketPool {
     for (const perAccount of groups) for (const entry of perAccount.values()) this.closeEntry(entry)
     if (sessionId === undefined) this.entries.clear()
     else this.entries.delete(sessionId)
+  }
+
+  releaseFork(sessionId: string): void {
+    this.closeSession(sessionId)
+    this.sseFallbackSessions.delete(sessionId)
+    this.statsMap.delete(sessionId)
   }
 
   /** Detach all pooled sockets, closing idle ones immediately and retiring busy ones on release. */
@@ -277,7 +284,9 @@ export class CodexWebSocketPool {
     const headers = buildCodexWebSocketHeaders({
       accountId: options.credentials.accountId,
       access: options.credentials.access,
-      ...(options.sessionId === undefined ? {} : { sessionId: options.sessionId }),
+      ...(options.sessionId === undefined ? {} : {
+        sessionId: options.wireSessionId ?? options.sessionId, clientRequestId: options.sessionId,
+      }),
       modelId: options.model.id,
       ...(options.extraHeaders === undefined ? {} : { extraHeaders: options.extraHeaders }),
     })

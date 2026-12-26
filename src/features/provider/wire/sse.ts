@@ -14,6 +14,7 @@ export interface CodexSseStreamOptions {
   readonly payload: CodexWirePayload
   readonly credentials: CodexRequestCredentials
   readonly sessionId?: string
+  readonly wireSessionId?: string
   readonly extraHeaders?: Readonly<Record<string, string>>
   readonly signal?: AbortSignal
   readonly fetchImpl?: typeof globalThis.fetch
@@ -119,7 +120,9 @@ export async function* streamCodexSseEvents(options: CodexSseStreamOptions): Asy
   const headers = buildCodexSseHeaders({
     accountId: options.credentials.accountId,
     access: options.credentials.access,
-    ...(options.sessionId === undefined ? {} : { sessionId: options.sessionId }),
+    ...(options.sessionId === undefined ? {} : {
+      sessionId: options.wireSessionId ?? options.sessionId, clientRequestId: options.sessionId,
+    }),
     modelId: options.model.id,
     ...(options.extraHeaders === undefined ? {} : { extraHeaders: options.extraHeaders }),
   })

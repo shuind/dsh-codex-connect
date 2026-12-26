@@ -1,5 +1,6 @@
 import { zstdDecompressSync } from 'node:zlib'
 import { describe, expect, it, vi } from 'vitest'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import {
   BlockAssembler,
   createAssistantMessage,
@@ -112,6 +113,93 @@ function sseResponse(events: Record<string, unknown>[]): Response {
 }
 
 describe('Native Codex WebSocket pool & continuation', () => {
+  it('shares only the observer wire identity, not sockets, replies, request tracking or continuation resets', async () => {
+    const parent = SessionId('main')
+    const fork = SessionId('observer')
+    const sockets: MockWebSocket[] = []
+    const adapter = createOpenAICodexAdapter(fakeCredentialStore(), () => undefined, {
+      forkParent: id => id === fork ? parent : undefined,
+      websocketFactory(url, headers) {
+        const socket = new MockWebSocket(url, headers, (_frame, ws) => {
+          const role = headers['x-client-request-id']!
+          queueMicrotask(() => {
+            const item = { type: 'message', id: `msg_${role}`, role: 'assistant', content: [{ type: 'output_text', text: role, annotations: [] }] }
+            ws.emitJson({ type: 'response.output_item.done', output_index: 0, item })
+            ws.emitJson({ type: 'response.completed', response: { id: `resp_${role}`, status: 'completed', output: [item], usage: { input_tokens: 12, output_tokens: 1 } } })
+          })
+        })
+        sockets.push(socket)
+        return socket
+      },
+    })
+    const route = { provider: OPENAI_CODEX_PROVIDER, model: 'gpt-6.3-astra' }
+    const user = (text: string) => createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } })
+    const send = async (sessionId: SessionId, messages: Message[]) => {
+      const { assembler } = await collectStream(adapter.stream({ ...route, sessionId, messages }))
+      expect(assembler.finish).toEqual({ kind: 'stop' })
+      return assembler.message({ ...route, ...(assembler.replayState ? { replayState: assembler.replayState } : {}) })
+    }
+    try {
+      const prompt = user('shared')
+      const original = await send(parent, [prompt])
+      const branch = [prompt, original, user('private')]
+      const privateAnswer = await send(fork, branch)
+      expect(sockets).toHaveLength(2)
+      expect(sockets[1]!.headers).toMatchObject({ 'session-id': parent, 'thread-id': parent, 'x-client-request-id': fork })
+      expect(sockets[1]!.sentFrames[0]).toMatchObject({ prompt_cache_key: parent })
+      expect(sockets[1]!.sentFrames[0]).not.toHaveProperty('previous_response_id')
+      await Promise.all([send(fork, [...branch, privateAnswer, user('again')]), send(parent, [prompt, original, user('continue')])])
+      expect(sockets[0]!.sentFrames[1]?.['previous_response_id']).toBe('resp_main')
+      expect(sockets[1]!.sentFrames[1]?.['previous_response_id']).toBe('resp_observer')
+      expect(JSON.stringify(sockets[0]!.sentFrames)).not.toContain('private')
+      adapter.releaseFork(fork)
+      expect(sockets[1]!.readyState).toBe(3)
+      expect(sockets[0]!.readyState).toBe(1)
+      expect(adapter.getWebSocketStats(fork)).toBeUndefined()
+      expect(adapter.getWebSocketStats(parent)?.deltaRequests).toBe(1)
+    } finally { adapter.dispose() }
+  })
+
+  it('keeps observer cache affinity on SSE fallback without putting the parent in fallback mode', async () => {
+    const parent = SessionId('parent')
+    const fork = SessionId('child')
+    const headers: Headers[] = []
+    const payloads: unknown[] = []
+    const adapter = createOpenAICodexAdapter(fakeCredentialStore(), () => undefined, {
+      forkParent: id => id === fork ? parent : undefined,
+      websocketFactory(url, options) {
+        const socket = new MockWebSocket(url, options, () => undefined, false)
+        queueMicrotask(() => socket.emit('error', { message: 'offline' }))
+        return socket
+      },
+      fetchImpl: (async (_url, options) => {
+        headers.push(new Headers(options?.headers))
+        payloads.push(JSON.parse(String(options?.body)))
+        return sseResponse([
+          { type: 'response.output_item.done', output_index: 0, item: { type: 'message', id: 'msg_ok', role: 'assistant', content: [{ type: 'output_text', text: 'ok', annotations: [] }] } },
+          { type: 'response.completed', response: { id: 'resp_ok', status: 'completed', output: [], usage: { input_tokens: 10, output_tokens: 1 } } },
+        ])
+      }) as typeof globalThis.fetch,
+    })
+    const send = (sessionId: SessionId) => collectStream(adapter.stream({
+      provider: OPENAI_CODEX_PROVIDER, model: 'gpt-6.3-astra', sessionId,
+      messages: [createUserMessage({ content: [{ type: 'text', text: 'query' }], source: { kind: 'user' } })],
+    }))
+    try {
+      await send(fork)
+      expect(headers[0]!.get('session-id')).toBe(parent)
+      expect(headers[0]!.get('thread-id')).toBe(parent)
+      expect(headers[0]!.get('x-client-request-id')).toBe(fork)
+      expect(payloads[0]).toMatchObject({ prompt_cache_key: parent })
+      expect(adapter.getWebSocketStats(parent)).toBeUndefined()
+      expect(adapter.getWebSocketStats(fork)?.sseFallbacks).toBe(1)
+      adapter.releaseFork(fork)
+      await send(SessionId('ordinary-subagent'))
+      expect(headers[1]!.get('session-id')).toBe('ordinary-subagent')
+      expect(payloads[1]).toMatchObject({ prompt_cache_key: 'ordinary-subagent' })
+    } finally { adapter.dispose() }
+  })
+
   it('preserves valid Unicode and replaces only unpaired UTF-16 surrogates during replay', () => {
     const valid = 'hello \u4e16\u754c \ud83d\ude80'
     expect(sanitizeSurrogates(valid)).toBe(valid)

@@ -1,6 +1,7 @@
 /** Native OpenAI Codex LlmAdapter with persistent WebSocket pooling and automatic SSE fallback. */
 
 import type { AttachmentStore, ImageAttachmentRef, ImageRequestTarget } from '@deepseek-ai/dsh-attachment'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import {
   LlmAdapter,
   LlmError,
@@ -86,6 +87,7 @@ const CODEX_IMAGE_BUDGET: CodexImageBudget = Object.freeze({
 })
 
 export interface OpenAICodexAdapterOptions {
+  forkParent?: (id: SessionId) => SessionId | undefined
   fastMode?: FastModeRegistry | undefined
   visibleModelIds?: (() => readonly string[] | undefined) | undefined
   contextWindowOverrides?: (() => Readonly<Record<string, number>> | undefined) | undefined
@@ -258,6 +260,9 @@ export class OpenAICodexAdapter extends LlmAdapter {
     this.pool.retireSessions()
   }
 
+  /** Retire only the observer's connection, cache of continuations, and transport statistics. */
+  releaseFork(id: SessionId): void { this.pool.releaseFork(id) }
+
   /** Return per-session WebSocket transport counters for telemetry and verification. */
   getWebSocketStats(sessionId: string): CodexWebSocketStats | undefined {
     return this.pool.getStats(sessionId)
@@ -419,9 +424,10 @@ export class OpenAICodexAdapter extends LlmAdapter {
     const scope = getNativeCompactionScope()
 
     const runOrdinary = async function* (self: OpenAICodexAdapter): AsyncGenerator<StreamChunk> {
+      const parentId = request.sessionId === undefined ? undefined : self.options.forkParent?.(request.sessionId)
       const payload = await buildCodexWirePayload({
         model,
-        request,
+        request: parentId === undefined ? request : { ...request, sessionId: parentId },
         ...(requestedEffort === undefined ? {} : { reasoningEffort: requestedEffort }),
         speedMode,
         ...(scope === undefined ? {} : { compactionScope: scope }),
@@ -435,6 +441,7 @@ export class OpenAICodexAdapter extends LlmAdapter {
         credentials: auth,
         transport: snapshot.transport,
         pool: self.pool,
+        ...(parentId === undefined ? {} : { wireSessionId: parentId }),
         ...(sessionId === undefined ? {} : { sessionId }),
         ...(typeof providerEffort === 'string' ? { providerThinkingLevel: providerEffort } : {}),
         signal,
