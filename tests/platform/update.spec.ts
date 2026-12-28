@@ -62,6 +62,9 @@ describe('Codex Connect update checker', () => {
     expect(satisfiesOpenAICodexDshRange('0.3.0-rc.1', '>=0.3.0-rc.1 <=0.3.0-rc.5')).toBe(true)
     expect(satisfiesOpenAICodexDshRange('0.3.0-rc.5', '>=0.3.0-rc.1 <=0.3.0-rc.5')).toBe(true)
     expect(satisfiesOpenAICodexDshRange('0.3.0-rc.6', '>=0.3.0-rc.1 <=0.3.0-rc.5')).toBe(false)
+    expect(satisfiesOpenAICodexDshRange('0.4.0-rc.1', '0.4.0-rc.1')).toBe(true)
+    expect(satisfiesOpenAICodexDshRange('0.3.0-rc.5', '0.4.0-rc.1')).toBe(false)
+    expect(satisfiesOpenAICodexDshRange('0.4.0-rc.2', '0.4.0-rc.1')).toBe(false)
     expect(formatOpenAICodexDshRange('>=0.3.0-rc.1 <=0.3.0-rc.5')).toBe('0.3.0-rc.1–0.3.0-rc.5')
     expect(formatOpenAICodexDshRange('>=0.3.0-rc.1 <=0.3.0-rc.4')).toBe('0.3.0-rc.1–0.3.0-rc.4')
     expect(formatOpenAICodexDshRange('>=0.3.0-rc.1 <=0.3.0-rc.1')).toBe('0.3.0-rc.1')
@@ -250,7 +253,7 @@ describe('Codex Connect update checker', () => {
   })
 
   it('resolves the plugin root and installed DSH version from both source and bundled lib layouts', async () => {
-    expect(await readInstalledDshVersion()).toMatch(/^0\.3\.0-rc\.\d+$/u)
+    expect(await readInstalledDshVersion()).toBe('0.4.0-rc.1')
 
     const root = await mkdtemp(join(tmpdir(), 'codex-connect-update-root-'))
     try {

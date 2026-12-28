@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.16 (2026-12-28)
+
+- 适配 DeepSeek Harness `0.4.0-rc.1`，同步更新 Cordis、Schemastery 和依赖锁文件。
+- 使用新版 `connection:authentication` 和 `remote:session` 服务。账号和原图接口只接受宿主验证通过的所有者请求。
+- DSH `0.3.0-rc.1`–`0.3.0-rc.5` 仍可使用 `0.2.15`。
+
 ## 0.2.15 (2026-12-26)
 
 - **Vibe Memory 监督者缓存复用**：已继承主会话日志的实时监督者可通过 `openaiCodexForkCache` 沿用主会话的远端会话标识和缓存键，减少重复处理相同前缀的开销。WebSocket 与 HTTP SSE 均支持，实际命中由服务端决定。

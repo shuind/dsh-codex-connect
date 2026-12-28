@@ -53,11 +53,11 @@ export function httpRouteTestContext(options: {
       case 'unauthenticated': return { rejection: 401 }
       case 'forbidden': return { rejection: 403 }
       case 'throws': throw new Error('synthetic Connection admission failure')
-      default: return { peer: {} }
+      default: return { peer: { principal: { kind: 'owner' } } }
     }
   })
   if (options.admission !== 'missing') {
-    ctx.provide('connection.authentication', {} as unknown as Context['connection.authentication'])
+    ctx.provide('connection:authentication', {} as unknown as Context['connection:authentication'])
     ctx.provide('connection', { admit } as unknown as Context['connection'])
   }
   if (options.sessions !== undefined) ctx.provide('sessions', options.sessions as Context['sessions'])

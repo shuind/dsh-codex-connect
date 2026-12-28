@@ -2,7 +2,7 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-client-connection'
+import type { HostConnectionHandle } from '@deepseek-ai/dsh-client-connection'
 import { OpenAICodexTrustedOriginsStore, normalizeTrustedOrigin } from './trusted-origins.ts'
 
 /** Stable, non-sensitive error returned when a browser origin needs CLI trust. */
@@ -14,14 +14,21 @@ export interface HarnessHttpRejection {
   error: 'DSH_BROWSER_AUTH_REQUIRED' | 'forbidden' | 'DSH_CONNECTION_UNAVAILABLE'
 }
 
+// Host and browser contexts both expose 'connection', but only the host admits HTTP requests.
+function supportsAdmission(connection: unknown): connection is Pick<HostConnectionHandle, 'admit'> {
+  return typeof connection === 'object' && connection !== null && 'admit' in connection && typeof connection.admit === 'function'
+}
+
 /** Resolve the current Connection on each request; never retain a stale authentication service. */
 export function harnessHttpRejection(ctx: Context, request: IncomingMessage): HarnessHttpRejection | undefined {
   try {
     const connection = ctx.get('connection')
-    if (connection !== undefined) {
+    if (supportsAdmission(connection)) {
       const admission = connection.admit(request)
-      if ('peer' in admission && admission.peer !== undefined) return undefined
-      const rejected = 'rejection' in admission ? admission.rejection : undefined
+      if ('peer' in admission) {
+        return admission.peer.principal.kind === 'owner' ? undefined : { status: 403, error: 'forbidden' }
+      }
+      const rejected = admission.rejection
       if (rejected === 401 || rejected === 403) {
         return { status: rejected, error: rejected === 401 ? 'DSH_BROWSER_AUTH_REQUIRED' : 'forbidden' }
       }

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 describe('OpenAI Codex browser contribution', () => {
   it('adds an optional Models footer using the same account owner as Plugins', async () => {
     const client = await readFile(new URL('../../src/client/index.tsx', import.meta.url), 'utf8')
+    expect(client).toContain("'remote:session'")
     expect(client).toContain("ctx.slots.inject('settings.models.footer'")
     expect(client).toContain("id: 'dsh-codex-connect-account'")
     expect(client).toContain('({ t, configScope, updater, account })')

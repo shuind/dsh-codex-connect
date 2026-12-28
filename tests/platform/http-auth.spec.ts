@@ -12,11 +12,16 @@ function context(get: (name: string) => unknown): Context {
 
 describe('Harness admission for protected plugin HTTP routes', () => {
   it('requires the current Connection to admit the original request', () => {
-    const admit = vi.fn(() => ({ peer: {} }))
+    const admit = vi.fn(() => ({ peer: { principal: { kind: 'owner' } } }))
     const get = vi.fn(() => ({ admit }))
     expect(harnessHttpRejection(context(get), request)).toBeUndefined()
     expect(get).toHaveBeenCalledWith('connection')
     expect(admit).toHaveBeenCalledExactlyOnceWith(request)
+  })
+
+  it('refuses a non-owner peer on account and original image routes', () => {
+    const admit = () => ({ peer: { principal: { kind: 'guest' } } })
+    expect(harnessHttpRejection(context(() => ({ admit })), request)).toEqual({ status: 403, error: 'forbidden' })
   })
 
   it.each([401, 403] as const)('preserves a Host rejection %s', status => {
@@ -43,7 +48,7 @@ describe('Harness admission for protected plugin HTTP routes', () => {
 
   it('does not retain a removed or replaced authentication service', () => {
     let connection: { admit: () => { peer: object } | { rejection: 401 } } | undefined = {
-      admit: () => ({ peer: {} }),
+      admit: () => ({ peer: { principal: { kind: 'owner' } } }),
     }
     const ctx = context(() => connection)
     expect(harnessHttpRejection(ctx, request)).toBeUndefined()
@@ -53,18 +58,18 @@ describe('Harness admission for protected plugin HTTP routes', () => {
     expect(harnessHttpRejection(ctx, request)?.status).toBe(401)
   })
 
-  it('admits real HTTP requests through HostConnectionService when connection.authentication is injected', async () => {
+  it('admits real HTTP requests through HostConnectionService when connection:authentication is injected', async () => {
     const ctx = new Context()
     try {
       await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
       await ctx.plugin(ClientConnection, { trustedHosts: [] })
-      ctx.get('connection.authentication')!.register({
+      ctx.get('connection:authentication')!.register({
         authenticate(req) {
           const cookie = req.headers instanceof Headers ? req.headers.get('cookie') : req.headers['cookie']
           return cookie === 'dsh-auth=ok' ? ctx.get('connection')!.browserPeer : undefined
         },
       })
-      ctx.inject(['webServer', 'connection', 'connection.authentication'], webCtx => {
+      ctx.inject(['webServer', 'connection', 'connection:authentication'], webCtx => {
         webCtx.webServer.register({
           kind: 'exact',
           path: '/openai-codex/test-admit',

@@ -278,7 +278,7 @@ export function apply(ctx: Context, config: Config | VolatileConfig): void {
     registerOpenAICodexUpdateRoutes(webCtx, { currentVersion: CODEX_CONNECT_VERSION }, trustedOrigins)
     registerOpenAICodexModelCatalogRoute(webCtx, () => resolveOpenAICodexModelCatalog(adapter), trustedOrigins)
   })
-  ctx.inject(['webServer', 'connection', 'connection.authentication'], webCtx => {
+  ctx.inject(['webServer', 'connection', 'connection:authentication'], webCtx => {
     registerOpenAICodexAuthRoutes(
       webCtx,
       credentials,
