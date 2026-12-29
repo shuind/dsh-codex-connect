@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.17 (2026-12-30)
+
+- 适配 DeepSeek Harness `0.4.0-rc.2`，保留 `0.4.0-rc.1` 支持。插件安装和更新提示使用相同的宿主版本范围。
+
 ## 0.2.16 (2026-12-28)
 
 - 适配 DeepSeek Harness `0.4.0-rc.1`，同步更新 Cordis、Schemastery 和依赖锁文件。

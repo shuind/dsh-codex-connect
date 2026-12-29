@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -252,8 +252,19 @@ describe('Codex Connect update checker', () => {
     expect(skippedFetch).toHaveBeenCalledTimes(1)
   })
 
+  it('advertises only verified DSH releases in the package and update banner', async () => {
+    const { engines, peerDependencies } = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'))
+    expect(formatOpenAICodexDshRange(engines.dsh)).toBe('0.4.0-rc.1–0.4.0-rc.2')
+    expect(satisfiesOpenAICodexDshRange('0.4.0-rc.1', engines.dsh)).toBe(true)
+    expect(satisfiesOpenAICodexDshRange('0.4.0-rc.2', engines.dsh)).toBe(true)
+    expect(satisfiesOpenAICodexDshRange('0.4.0-rc.3', engines.dsh)).toBe(false)
+    for (const [name, range] of Object.entries(peerDependencies)) {
+      if (name.startsWith('@deepseek-ai/dsh-')) expect(range, name).toBe(engines.dsh)
+    }
+  })
+
   it('resolves the plugin root and installed DSH version from both source and bundled lib layouts', async () => {
-    expect(await readInstalledDshVersion()).toBe('0.4.0-rc.1')
+    expect(await readInstalledDshVersion()).toBe('0.4.0-rc.2')
 
     const root = await mkdtemp(join(tmpdir(), 'codex-connect-update-root-'))
     try {
